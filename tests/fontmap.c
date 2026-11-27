@@ -1,0 +1,134 @@
+/* The font's code point table: both lookups against the regular face, and the
+ * UTF-8 conversion against fixed byte strings, with no runtime. */
+#include "core/core.h"
+#include "fontmap.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void expectSlots(const char* text, const char* expected, s32 size)
+{
+    char* copy = tic_font_slots_from_utf8(text);
+    assert(copy);
+    assert((s32)strlen(copy) == size);
+    assert(memcmp(copy, expected, size) == 0);
+    assert(copy[size] == 0);
+    free(copy);
+}
+
+static void expectUnchanged(const char* text)
+{
+    assert(tic_font_slots_from_utf8(text) == NULL);
+}
+
+static void testTable(tic_mem* tic)
+{
+    s32 mapped = 0;
+
+    // Every extension slot answers, and all but the duplicate map back to it.
+    for(s32 slot = 0x7F; slot < 0xFF; slot++)
+    {
+        const u32 codepoint = tic_font_codepoint((u8)slot);
+        assert(codepoint);
+
+        const u8 forward = tic_font_slot(codepoint);
+        assert(forward == (slot == 0x9E ? 0xFE : slot));
+
+        if(slot != 0x9E)
+            mapped++;
+
+        // A forward slot has ink in the regular face.
+        const u8* glyph = &tic->ram->font.data[slot * BITS_IN_BYTE];
+        bool ink = false;
+
+        for(s32 i = 0; i < BITS_IN_BYTE; i++)
+            ink = ink || glyph[i];
+
+        assert(ink);
+    }
+
+    assert(mapped == 127);
+
+    // The duplicate square and the reserved cell.
+    assert(tic_font_slot(0x25A0) == 0xFE);
+    assert(tic_font_codepoint(0x9E) == 0x25A0);
+    assert(tic_font_codepoint(0xFF) == 0);
+
+    // ASCII slots are their own code point.
+    assert(tic_font_codepoint('A') == 'A');
+    assert(tic_font_codepoint(0x20) == 0x20);
+    assert(tic_font_codepoint(0) == 0);
+
+    // Samples of each part of the table.
+    assert(tic_font_slot(0x2500) == 0xC4);
+    assert(tic_font_slot(0x2588) == 0xDB);
+    assert(tic_font_slot(0x00B0) == 0xF8);
+    assert(tic_font_slot(0x2190) == 0x80);
+    assert(tic_font_slot(0x2665) == 0x90);
+    assert(tic_font_slot(0x2596) == 0xA0);
+    assert(tic_font_slot(0x1F511) == 0xAA);
+    assert(tic_font_slot(0x1FA99) == 0xAB);
+    assert(tic_font_slot(0x1F48E) == 0xAC);
+    assert(tic_font_slot(0x1F480) == 0xAD);
+    assert(tic_font_slot(0x1F5E1) == 0xAE);
+    assert(tic_font_slot(0x1F6E1) == 0xAF);
+
+    // Code points the font does not draw.
+    assert(tic_font_slot(0x00B3) == TIC_FONT_SLOT_NONE);
+    assert(tic_font_slot(0x1F600) == TIC_FONT_SLOT_NONE);
+    assert(tic_font_slot(0x0A) == TIC_FONT_SLOT_NONE);
+}
+
+static void testConversion(void)
+{
+    // ASCII alone needs no copy.
+    expectUnchanged("print A");
+    expectUnchanged("");
+    expectUnchanged(NULL);
+
+    // A box character is one slot, not its three UTF-8 bytes.
+    expectSlots("\xE2\x94\x82", "\xB3", 1);
+
+    // A code point the font lacks draws the fallback, not a slot escape.
+    expectSlots("\xC2\xB3", "?", 1);
+    expectSlots("\xC3\xA9", "?", 1);
+    expectSlots("\xE2\x82\xAC", "?", 1);
+
+    // A 4-byte icon, with and without its variation selector.
+    expectSlots("\xF0\x9F\x94\x91", "\xAA", 1);
+    expectSlots("\xF0\x9F\x94\x91\xEF\xB8\x8F", "\xAA", 1);
+    expectSlots("\xF0\x9F\x9B\xA1\xEF\xB8\x8F", "\xAF", 1);
+
+    // ASCII around mapped characters.
+    expectSlots("A\xE2\x94\x82" "B", "A\xB3" "B", 3);
+
+    // Invalid UTF-8 keeps its bytes; so does text that mixes it with mapped.
+    expectUnchanged("\xC2");
+    expectUnchanged("\xC2" "A");
+    expectUnchanged("\x80");
+    expectUnchanged("\xE2\x94");
+    expectUnchanged("\xC0\xB3");
+    expectUnchanged("\xED\xA0\x80");
+    expectSlots("\xC2" "\xE2\x94\x82", "\xC2\xB3", 2);
+
+    // A lone selector is dropped.
+    expectSlots("\xEF\xB8\x8F", "", 0);
+}
+
+int main(void)
+{
+    tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
+    assert(tic);
+
+    testTable(tic);
+    puts("fontmap table ok");
+
+    testConversion();
+    puts("fontmap conversion ok");
+
+    tic_core_close(tic);
+    puts("fontmap ok");
+    return 0;
+}

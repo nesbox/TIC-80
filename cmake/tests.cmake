@@ -104,6 +104,12 @@ if(BUILD_TESTS)
     target_link_libraries(tools-test PRIVATE tic80core)
     tic80_add_test(tools-test)
 
+    # The font's code point table and its UTF-8 conversion: pure functions and
+    # the regular face the core builds, so the core alone is enough.
+    add_executable(fontmap-test ${CMAKE_SOURCE_DIR}/tests/fontmap.c)
+    target_link_libraries(fontmap-test PRIVATE tic80core)
+    tic80_add_test(fontmap-test)
+
     # The keyboard links with the core alone as well, and the platform call it
     # makes is the test's own to answer. That call is declared in system.h,
     # which wants the generated version.h, so this one keeps the build dir.
