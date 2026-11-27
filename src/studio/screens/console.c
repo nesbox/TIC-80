@@ -217,7 +217,7 @@ static const struct HotkeysRowCodeEditor
         {"CTRL+TAB", "Indent line."},
         {"CTRL+SHIFT+TAB", "Unindent line."},
         {"CTRL+/", "Comment/Uncomment line."},
-        {"ALT+C", "Open the character picker."},
+        {"ALT+C", "Open the character map."},
         {
             "UTF-8",
             "The editor and console show one glyph per character. print() takes UTF-8 in every language; ALT+C inserts the character.",

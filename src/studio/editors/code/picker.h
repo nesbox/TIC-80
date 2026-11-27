@@ -66,7 +66,8 @@ void picker_tick(Picker*);
 // A key the editor read this frame; true when the picker used it.
 bool picker_key(Picker*, const PickerDeps*, tic_key key);
 
-// Screen coordinates: hover moves the selection, a click inserts and closes.
+// Screen coordinates: hover moves the selection, a click on a cell inserts
+// and keeps the picker open; a click outside closes it.
 void picker_hover(Picker*, s32 x, s32 y);
 bool picker_click(Picker*, const PickerDeps*, s32 x, s32 y);
 
@@ -77,4 +78,4 @@ void picker_sheet_rect(const Picker*, tic_rect* rect);
 void picker_cell_rect(const Picker*, s32 index, tic_rect* rect);
 bool picker_contains(const Picker*, s32 x, s32 y);
 
-void picker_draw(const Picker*, tic_mem*, u8 bg, u8 fg, u8 select);
+void picker_draw(const Picker*, tic_mem*, u8 fg, u8 select);

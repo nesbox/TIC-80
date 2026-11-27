@@ -754,7 +754,7 @@ static MenuBarItem MenubarCodeApp[] =
         MENU_ITEM_ICON("GOTO", "CTRL+G", menubarCodeAction, CodeActionGoto, tic_icon_goto),
         MENU_ITEM_ICON("BOOKMARKS", "CTRL+B", menubarCodeAction, CodeActionBookmarks, tic_icon_bookmark),
         MENU_ITEM_ICON("OUTLINE", "CTRL+O", menubarCodeAction, CodeActionOutline, tic_icon_outline),
-        MENU_ITEM("CHARS", "ALT+C", menubarCodeAction, CodeActionPicker),
+        MENU_ITEM("CHARMAP", "ALT+C", menubarCodeAction, CodeActionPicker),
         MENU_SEPARATOR,
         MENU_TOGGLE("TINY FONT", "ALT+F", menubarCodeAction, CodeActionFont),
         MENU_TOGGLE_ICON("SHADOW", "ALT+S", menubarCodeAction, CodeActionShadow, tic_icon_shadow),

@@ -126,11 +126,10 @@ static void insertSelected(Picker* picker, const PickerDeps* deps)
 
     picker_insert_text(picker, text, sizeof text);
 
-    // The width/height cell draws a glyph but inserts nothing.
+    // The width/height cell draws a glyph but inserts nothing; a valid cell
+    // inserts and the picker stays open for the next one.
     if(*text && deps->insert)
         deps->insert(deps->host, text);
-
-    picker_close(picker);
 }
 
 static void moveSelection(Picker* picker, s32 delta)
@@ -226,12 +225,12 @@ bool picker_contains(const Picker* picker, s32 x, s32 y)
            x < sheet.x + PICKER_SHEET_SIZE && y < sheet.y + PICKER_SHEET_SIZE;
 }
 
-void picker_draw(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select)
+void picker_draw(const Picker* picker, tic_mem* tic, u8 fg, u8 select)
 {
     tic_rect sheet;
     sheetRect(picker, &sheet);
 
-    tic_api_rect(tic, sheet.x, sheet.y, PICKER_SHEET_SIZE, PICKER_SHEET_SIZE, bg);
+    tic_api_rect(tic, sheet.x, sheet.y, PICKER_SHEET_SIZE, PICKER_SHEET_SIZE, tic_color_black);
 
     // The whole page is raw: the 255 glyph cells and the width/height cell.
     const tic_font_data* face = picker->view.face ? &tic->ram->fontAlt : &tic->ram->font;
@@ -252,7 +251,19 @@ void picker_draw(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select)
         }
     }
 
+    tic_api_rectb(tic, sheet.x, sheet.y, PICKER_SHEET_SIZE, PICKER_SHEET_SIZE, tic_color_white);
+
+    // The selected cell: a filled square, its glyph redrawn over it.
     tic_rect selected;
     picker_cell_rect(picker, picker->index, &selected);
-    tic_api_rectb(tic, selected.x, selected.y, selected.w, selected.h, select);
+    tic_api_rect(tic, selected.x, selected.y, PICKER_CELL_SIZE, PICKER_CELL_SIZE, select);
+
+    for(s32 row = 0; row < PICKER_CELL_SIZE; row++)
+    {
+        const u8 bits = data[picker->index * BITS_IN_BYTE + row];
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+            if(bits & (1 << bit))
+                tic_api_pix(tic, selected.x + bit, selected.y + row, fg, false);
+    }
 }

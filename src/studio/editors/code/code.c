@@ -1909,8 +1909,8 @@ static void textEditTick(Code* code)
         drawStatus(code);
 
         if(picker_active(&code->picker))
-            picker_draw(&code->picker, code->tic, code->view->theme.BG,
-                        code->view->theme.FG, code->view->theme.select);
+            picker_draw(&code->picker, code->tic, code->view->theme.FG,
+                        code->view->theme.select);
 
         return;
     }
