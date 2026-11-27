@@ -1505,8 +1505,6 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Scheme) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "schememark.tic"},
-        .unicode = false,
-        .byteEscape = "\\x%02X;",
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

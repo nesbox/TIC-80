@@ -526,30 +526,34 @@ static void testUtf8(void)
     assert(Text_.cursor.column == 0);
 
     // An unknown byte sequence steps one byte: no boundary is invented.
+    static const char Invalid[] = {(char)0x80, 'a', 0};
+    assert(text_next(Invalid) == Invalid + 1);
+    assert(text_prev(Invalid, Invalid + 1) == Invalid);
+    assert(text_snap(Invalid, Invalid + 1) == Invalid + 1);
+    assert(text_columns(Invalid, Invalid + 2) == 2);
+
+    static const char Overlong[] = {(char)0xC0, (char)0x80, 'a', 0};
+    assert(text_next(Overlong) == Overlong + 1);
+    assert(text_next(Overlong + 1) == Overlong + 2);
+
+    static const char Truncated[] = {(char)0xE2, (char)0x94, 0};
+    assert(text_next(Truncated) == Truncated + 1);
+    assert(text_next(Truncated + 1) == Truncated + 2);
+
+    static const char Surrogate[] = {(char)0xED, (char)0xA0, (char)0x80, 'a', 0};
+    static const char LowOverlong[] = {(char)0xE0, (char)0x80, (char)0x80, 'a', 0};
+    static const char HighOverlong[] = {(char)0xF0, (char)0x8F, (char)0xBF, (char)0xBF, 'a', 0};
+    static const char TooHigh[] = {(char)0xF4, (char)0x90, (char)0x80, (char)0x80, 'a', 0};
+    assert(text_next(Surrogate) == Surrogate + 1);
+    assert(text_next(LowOverlong) == LowOverlong + 1);
+    assert(text_next(HighOverlong) == HighOverlong + 1);
+    assert(text_next(TooHigh) == TooHigh + 1);
+
+    // The loaded source is normalized: an invalid byte becomes U+FFFD.
     setup("\x80" "a");
-    assert(text_next(Buffer) == Buffer + 1);
-    assert(text_prev(Buffer, Buffer + 1) == Buffer);
-    assert(text_snap(Buffer, Buffer + 1) == Buffer + 1);
-    assert(text_columns(Buffer, Buffer + 2) == 2);
-
-    setup("\xC0\x80" "a"); // overlong, not UTF-8
-    assert(text_next(Buffer) == Buffer + 1);
-    assert(text_next(Buffer + 1) == Buffer + 2);
-
-    // A truncated sequence is bytes too.
-    setup("\xE2\x94");
-    assert(text_next(Buffer) == Buffer + 1);
-    assert(text_next(Buffer + 1) == Buffer + 2);
-
-    // So are overlongs, surrogates and values past U+10FFFF.
-    setup("\xE0\x80\x80");
-    assert(text_next(Buffer) == Buffer + 1);
-    setup("\xED\xA0\x80");
-    assert(text_next(Buffer) == Buffer + 1);
-    setup("\xF0\x8F\xBF\xBF");
-    assert(text_next(Buffer) == Buffer + 1);
-    setup("\xF4\x90\x80\x80");
-    assert(text_next(Buffer) == Buffer + 1);
+    assert(strcmp(Buffer, "\xEF\xBF\xBD" "a") == 0);
+    assert(text_next(Buffer) == Buffer + 3);
+    assert(text_columns(Buffer, Buffer + 4) == 2);
 
     // The last valid code point is one character.
     setup("\xF4\x8F\xBF\xBF");

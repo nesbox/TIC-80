@@ -22,7 +22,7 @@
 
 #include "core/core.h"
 
-#include "fontmap.h"
+#include "tools.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -207,11 +207,9 @@ static JSValue js_print(JSContext* ctx, JSValueConst this_val, s32 argc, JSValue
     bool alt = JS_ToBool(ctx, argv[6]);
 
     const char* source = text ? text : "nil";
-    char* slots = tic_font_slots_from_utf8(source);
 
-    s32 size = core->api.print(tic, slots ? slots : source, x, y, (u8)(color), fixed, scale, alt);
+    s32 size = core->api.print(tic, source, x, y, (u8)(color), fixed, scale, alt);
 
-    free(slots);
     JS_FreeCString(ctx, text);
 
     return JS_NewInt32(ctx, size);
@@ -944,11 +942,11 @@ static JSValue js_font(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
     s32 scale = getInteger2(ctx, argv[7], 1);
     bool alt = JS_ToBool(ctx, argv[8]);
 
-    char* slots = tic_font_slots_from_utf8(text);
+    char* bytes = tic_tool_utf8_latin1(text);
 
-    s32 size = scale ? core->api.font(tic, slots ? slots : text, x, y, &chromakey, 1, width, height, fixed, scale, alt) : 0;
+    s32 size = scale ? core->api.font(tic, bytes ? bytes : text, x, y, &chromakey, 1, width, height, fixed, scale, alt) : 0;
 
-    free(slots);
+    free(bytes);
     JS_FreeCString(ctx, text);
     return JS_NewInt32(ctx, size);
 }
@@ -1855,8 +1853,6 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
             {DemoFontMap, sizeof DemoFontMap, "fontmap.tic"},
             {0},
         },
-        .unicode = true,
-        .byteEscape = NULL,
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

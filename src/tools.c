@@ -38,6 +38,43 @@ extern s32 tic_tool_sfx_pos(s32 speed, s32 ticks);
 extern u32 tic_rgba(const tic_rgb* c);
 extern s32 tic_modulo(s32 x, s32 m);
 
+char* tic_tool_utf8_latin1(const char* text)
+{
+    if(!text)
+        return NULL;
+
+    const s32 size = (s32)strlen(text);
+    char* out = malloc(size + 1);
+
+    if(!out)
+        return NULL;
+
+    s32 n = 0;
+
+    for(s32 i = 0; i < size;)
+    {
+        const u8 lead = (u8)text[i];
+
+        if(lead >= 0xC2 && lead <= 0xC3 && i + 1 < size &&
+           ((u8)text[i + 1] & 0xC0) == 0x80)
+        {
+            const u32 codepoint = ((lead & 0x1F) << 6) | ((u8)text[i + 1] & 0x3F);
+
+            if(codepoint >= 0x80 && codepoint <= 0xFF)
+            {
+                out[n++] = (char)codepoint;
+                i += 2;
+                continue;
+            }
+        }
+
+        out[n++] = text[i++];
+    }
+
+    out[n] = 0;
+    return out;
+}
+
 static u32 getPatternData(const tic_track* track, s32 frame)
 {
     u32 patternData = 0;

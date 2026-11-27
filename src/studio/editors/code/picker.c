@@ -41,7 +41,7 @@
 
 static u8 pickerSlot(const Picker* picker)
 {
-    return (u8)(0x7F + picker->index);
+    return (u8)(picker->index < 32 ? picker->index : 0x7F + picker->index - 32);
 }
 
 void picker_init(Picker* picker)
@@ -58,16 +58,6 @@ void picker_open(Picker* picker)
     picker->index = 0;
 }
 
-bool picker_slot_enabled(const Picker* picker, const PickerDeps* deps, u8 slot)
-{
-    (void)picker;
-
-    if(deps->script && deps->script->unicode && slot == 0x9E)
-        return false;
-
-    return true;
-}
-
 bool picker_slot_empty(tic_mem* tic, u8 slot)
 {
     const u8* glyph = tic->ram->fontAlt.data + slot * BITS_IN_BYTE;
@@ -79,79 +69,52 @@ bool picker_slot_empty(tic_mem* tic, u8 slot)
     return true;
 }
 
-static const char* slotCategory(u8 slot)
+const char* picker_category(u8 cell)
 {
-    const u32 codepoint = tic_font_codepoint(slot);
+    const s32 index = cell < 32 ? cell : cell - 95;
 
-    if(codepoint < 0x0400)
-        return codepoint >= 0x0390 ? "GREEK" : "LATIN";
-
-    if(codepoint >= 0x1F000)
-        return "EMOJI";
-
-    if(codepoint < 0x2000)
-        return "SYMBOLS";
-
-    if(codepoint < 0x2200)
-        return "ARROWS";
-
-    if(codepoint < 0x2300)
-        return "MATH";
-
-    if(codepoint < 0x2500)
-        return "SYMBOLS";
-
-    if(codepoint < 0x2580)
+    if(index < 62)
         return "BOX DRAWING";
 
-    if(codepoint < 0x25A0)
+    if(index < 82)
         return "BLOCKS";
 
-    if(codepoint < 0x2600)
+    if(index < 98)
+        return "ARROWS";
+
+    if(index < 118)
         return "SHAPES";
 
-    return "SYMBOLS";
-}
+    if(index < 148)
+        return "ICONS";
 
-const char* picker_category(u8 slot)
-{
-    return slotCategory(slot);
+    return "MATH";
 }
 
 const char* picker_slot_hex(const Picker* picker, char* buffer)
 {
-    snprintf(buffer, 8, "%02X", pickerSlot(picker));
+    const u32 codepoint = tic_font_codepoint(pickerSlot(picker));
+    snprintf(buffer, 8, "U+%04X", codepoint);
     return buffer;
 }
 
 const char* picker_insert_text(const Picker* picker, const PickerDeps* deps, char* buffer, s32 size)
 {
-    const u8 slot = pickerSlot(picker);
+    const u32 codepoint = tic_font_codepoint(pickerSlot(picker));
     const struct tic_script* script = deps->script;
-    char body[16] = {0};
+    char body[8] = {0};
 
-    if(script && script->unicode)
-    {
-        const u32 codepoint = tic_font_codepoint(slot);
-
-        if(codepoint)
-            tic_font_utf8_encode(codepoint, body);
-        else
-            body[0] = '?';
-    }
-    else if(script && script->byteEscape)
-        snprintf(body, sizeof body, script->byteEscape, slot);
+    if(codepoint)
+        tic_font_utf8_encode(codepoint, body);
     else
-        body[0] = (char)slot;
+        body[0] = '?';
 
     const bool inString = deps->text->state &&
                           getState(deps->text, deps->text->cursor.position)->syntax == SyntaxType_STRING;
     // NULL in the syntax model means the default quote pair, not no strings.
-    const char quote = script && script->stdStringStartEnd
-                           ? script->stdStringStartEnd[0]
-                           : (script && (script->unicode || script->byteEscape) ? '"' : 0);
+    const char quote = script && script->stdStringStartEnd ? script->stdStringStartEnd[0] : '"';
 
-    if(inString || !quote)
+    if(inString)
         snprintf(buffer, size, "%s", body);
     else
         snprintf(buffer, size, "%c%s%c", quote, body, quote);
@@ -171,42 +134,31 @@ static void insertSelected(Picker* picker, const PickerDeps* deps)
     picker->view.open = false;
 }
 
-// Moves the selection to the next enabled slot in the direction, or keeps it.
-static void moveSelection(Picker* picker, const PickerDeps* deps, s32 delta)
+static void moveSelection(Picker* picker, s32 delta)
 {
-    s32 index = picker->index;
+    const s32 index = picker->index + delta;
 
-    while(true)
-    {
-        index += delta;
-
-        if(index < 0 || index >= PICKER_SLOTS)
-            return;
-
-        if(picker_slot_enabled(picker, deps, (u8)(0x7F + index)))
-        {
-            picker->index = index;
-            return;
-        }
-    }
+    if(index >= 0 && index < PICKER_SLOTS)
+        picker->index = index;
 }
 
 bool picker_key(Picker* picker, const PickerDeps* deps, tic_key key)
 {
     switch(key)
     {
-        case tic_key_left: moveSelection(picker, deps, -1); return true;
-        case tic_key_right: moveSelection(picker, deps, 1); return true;
-        case tic_key_up: moveSelection(picker, deps, -PICKER_COLS); return true;
-        case tic_key_down: moveSelection(picker, deps, PICKER_COLS); return true;
+        case tic_key_left: moveSelection(picker, -1); return true;
+        case tic_key_right: moveSelection(picker, 1); return true;
+        case tic_key_up: moveSelection(picker, -PICKER_COLS); return true;
+        case tic_key_down: moveSelection(picker, PICKER_COLS); return true;
         case tic_key_tab: picker->view.face = !picker->view.face; return true;
-        case tic_key_return: insertSelected(picker, deps); return true;
+        case tic_key_return:
+        case tic_key_numpadenter: insertSelected(picker, deps); return true;
         case tic_key_escape: picker->view.open = false; return true;
         default: return false;
     }
 }
 
-// The slot under the pointer, or -1 outside the grid.
+// The collection index under the pointer, or -1 outside the grid.
 static s32 gridSlot(s32 x, s32 y)
 {
     const s32 column = (x - PICKER_GRID_X) / PICKER_CELL_WIDTH;
@@ -221,9 +173,10 @@ static s32 gridSlot(s32 x, s32 y)
 
 void picker_hover(Picker* picker, const PickerDeps* deps, s32 x, s32 y)
 {
+    (void)deps;
     const s32 index = gridSlot(x, y);
 
-    if(index >= 0 && picker_slot_enabled(picker, deps, (u8)(0x7F + index)))
+    if(index >= 0)
         picker->index = index;
 }
 
@@ -241,9 +194,6 @@ bool picker_click(Picker* picker, const PickerDeps* deps, s32 x, s32 y)
         return true;
     }
 
-    if(!picker_slot_enabled(picker, deps, (u8)(0x7F + index)))
-        return true;
-
     picker->index = index;
     insertSelected(picker, deps);
 
@@ -260,20 +210,19 @@ void picker_cell_rect(s32 index, tic_rect* rect)
     };
 }
 
-static void drawCell(const Picker* picker, const PickerDeps* deps, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim, s32 index)
+static void drawCell(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim, s32 index)
 {
-    const u8 slot = (u8)(0x7F + index);
+    const u8 slot = (u8)(index < 32 ? index : 0x7F + index - 32);
     tic_rect rect;
     picker_cell_rect(index, &rect);
 
     const s32 x = rect.x;
     const s32 y = rect.y;
     const bool selected = index == picker->index;
-    const bool enabled = picker_slot_enabled(picker, deps, slot);
     const bool empty = picker->view.face && picker_slot_empty(tic, slot);
     const s32 width = picker->view.face ? TIC_ALTFONT_WIDTH : TIC_FONT_WIDTH;
     const s32 glyphX = x + (PICKER_CELL_WIDTH - width) / 2;
-    u8 color = selected ? bg : (enabled ? fg : dim);
+    u8 color = selected ? bg : fg;
 
     if(selected)
         tic_api_rect(tic, x, y - 1, PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT, select);
@@ -285,7 +234,15 @@ static void drawCell(const Picker* picker, const PickerDeps* deps, tic_mem* tic,
         return;
     }
 
-    tic_api_print(tic, (char[]){slot, 0}, glyphX, y, color, true, 1, picker->view.face);
+    char text[8] = {0};
+    const u32 codepoint = tic_font_codepoint(slot);
+
+    if(codepoint)
+        tic_font_utf8_encode(codepoint, text);
+    else
+        text[0] = '?';
+
+    tic_api_print(tic, text, glyphX, y, color, true, 1, picker->view.face);
 }
 
 void picker_draw(const Picker* picker, const PickerDeps* deps, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim)
@@ -299,12 +256,12 @@ void picker_draw(const Picker* picker, const PickerDeps* deps, tic_mem* tic, u8 
                   PICKER_TITLE_Y, fg, true, 1, true);
 
     for(s32 index = 0; index < PICKER_SLOTS; index++)
-        drawCell(picker, deps, tic, bg, fg, select, dim, index);
+        drawCell(picker, tic, bg, fg, select, dim, index);
 
     picker_slot_hex(picker, buffer);
-    const char* category = picker_category((u8)(0x7F + picker->index));
+    const u8 slot = pickerSlot(picker);
     char header[32];
-    snprintf(header, sizeof header, "%s %s", buffer, category);
+    snprintf(header, sizeof header, "%s %s", buffer, picker_category(slot));
     tic_api_print(tic, header, PICKER_PANEL_X + 4, PICKER_INFO_Y, fg, true, 1, true);
 
     picker_insert_text(picker, deps, buffer, sizeof buffer);

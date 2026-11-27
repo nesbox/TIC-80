@@ -48,7 +48,6 @@ static const tic_script Script =
         .name = "test",
         .singleComment = "--",
         .stdStringStartEnd = "\"",
-        .unicode = true,
         .lang_isalnum = isAlnum,
 };
 
@@ -634,6 +633,32 @@ static void setMinimapTheme(void)
 
 // ALT+C opens the picker; it owns the keys and the pointer, inserts through
 // the text model as one undo, and Escape leaves the text alone.
+// The replace field backs over a whole character, in the find part and the
+// replace part alike.
+static void testReplaceBackspace(void)
+{
+    setup("x\n");
+    Code_.mode = TEXT_REPLACE_MODE;
+
+    snprintf(Code_.popup.text, sizeof Code_.popup.text, "\xE2\x94\x82");
+    Code_.popup.offset = NULL;
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Code_.popup.text, "") == 0);
+
+    idleFrames(1);
+
+    snprintf(Code_.popup.text, sizeof Code_.popup.text, "a WITH:\xE2\x94\x82");
+    Code_.popup.offset = Code_.popup.text + 7;
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Code_.popup.text, "a WITH:") == 0);
+
+    Code_.mode = TEXT_EDIT_MODE;
+
+    puts("replace backspace ok");
+}
+
 static void testPicker(void)
 {
     setup("x\n");
@@ -659,7 +684,7 @@ static void testPicker(void)
     keyFrame(tic_key_tab);
     assert(Code_.picker.view.face);
 
-    // One cell right is slot 0x80; Enter inserts it, quoted, and closes.
+    // One cell right is the light vertical; Enter inserts it, quoted, and closes.
     idleFrames(1);
     keyFrame(tic_key_right);
     idleFrames(1);
@@ -667,7 +692,7 @@ static void testPicker(void)
 
     assert(!Code_.picker.view.open);
 
-    const char inserted[] = {'"', (char)0xE2, (char)0x86, (char)0x90, '"', 'x', '\n', '\0'};
+    const char inserted[] = {'"', (char)0xE2, (char)0x94, (char)0x82, '"', 'x', '\n', '\0'};
     assert(strcmp(Tic->cart.code.data, inserted) == 0);
     assert(Code_.text.cursor.position == Tic->cart.code.data + 5);
 
@@ -699,7 +724,7 @@ static void testPicker(void)
 
     assert(!Code_.picker.view.open);
     assert(Tic->cart.code.data[0] == '"' && Tic->cart.code.data[1] == (char)0xE2 &&
-           Tic->cart.code.data[2] == (char)0x86 && Tic->cart.code.data[3] == (char)0x91 &&
+           Tic->cart.code.data[2] == (char)0x94 && Tic->cart.code.data[3] == (char)0x8C &&
            Tic->cart.code.data[4] == '"');
 
     puts("picker ok");
@@ -754,7 +779,7 @@ static void testUtf8Display(void)
         captureCell(Expected, 7, width);
 
         tic_api_cls(Tic, tic_color_dark_grey);
-        tic_api_print(Tic, (char[]){0xB3, 0}, 7, 0, tic_color_white, true, 1, face);
+        tic_api_print(Tic, "\xE2\x94\x82", 7, 0, tic_color_white, true, 1, face);
         assertCell(Expected, 7, width, face ? "alt face" : "regular face");
 
         // The caret after the box is the line's second cell.
@@ -1603,6 +1628,7 @@ int main(void)
     testGutterMouse();
     testPopupDismiss();
     testPicker();
+    testReplaceBackspace();
     testAsks();
     testSyntax();
     testJustSwitched();

@@ -1674,8 +1674,6 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Wasm) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "wasmmark.tic"},
-        .unicode = false,
-        .byteEscape = NULL,
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

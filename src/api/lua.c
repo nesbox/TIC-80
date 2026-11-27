@@ -368,8 +368,6 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Lua) =
             {DemoCar, sizeof DemoCar, "car.tic"},
             {0},
         },
-        .unicode = false,
-        .byteEscape = "\\x%02X",
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

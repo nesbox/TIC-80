@@ -2416,8 +2416,6 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Wren) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "wrenmark.tic"},
-        .unicode = false,
-        .byteEscape = "\\x%02X",
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

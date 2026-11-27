@@ -3,6 +3,7 @@
  * The line and ellipse families keep the original rasterizers as frozen
  * references; the picture is what must not move. */
 #include "core/core.h"
+#include "fontmap.h"
 #include "api.h"
 #include "tilesheet.h"
 #include "tools.h"
@@ -2183,48 +2184,65 @@ static void testPrintFont(void)
     // The extension bytes: one glyph each, in the page the face selects.
     reset();
     refReset();
-    tic_api_print(Tic, "\xB3\xDB", 10, 10, 15, true, 1, false);
-    refPrintFixed("\xB3\xDB", 10, 10, 15, 1, false);
+    tic_api_print(Tic, "\xE2\x94\x82\xE2\x96\x88", 10, 10, 15, true, 1, false);
+    refPrintFixed("\x01\x9D", 10, 10, 15, 1, false);
     expectFrame("print extension frame");
 
     reset();
     refReset();
-    tic_api_print(Tic, "\xB3\xDB", 10, 10, 15, true, 1, true);
-    refPrintFixed("\xB3\xDB", 10, 10, 15, 1, true);
+    tic_api_print(Tic, "\xE2\x94\x82\xE2\x96\x88", 10, 10, 15, true, 1, true);
+    refPrintFixed("\x01\x9D", 10, 10, 15, 1, true);
     expectFrame("print extension alt frame");
 
     // All 128 extension bytes at once: 16 a row, 8 rows, each its own glyph.
     {
-        char ext[128 + 8 + 1];
+        char cells[128 + 8 + 1];
+        char text[128 * 4 + 8 + 1];
         s32 n = 0;
 
         for(s32 i = 0; i < 128; i++)
         {
-            ext[n++] = (char)(0x7F + i);
+            cells[n++] = (char)(0x7F + i);
 
             if(i % 16 == 15 && i != 127)
-                ext[n++] = '\n';
+                cells[n++] = '\n';
         }
 
-        ext[n] = 0;
+        cells[n] = 0;
+
+        // The cells in order are the UTF-8 characters the print decodes.
+        s32 t = 0;
+
+        for(s32 i = 0; i < 128; i++)
+        {
+            char utf8[4];
+            const s32 length = tic_font_utf8_encode(tic_font_codepoint((u8)(0x7F + i)), utf8);
+            memcpy(text + t, utf8, length);
+            t += length;
+
+            if(i % 16 == 15 && i != 127)
+                text[t++] = '\n';
+        }
+
+        text[t] = 0;
 
         reset();
         refReset();
-        tic_api_print(Tic, ext, 0, 0, 15, true, 1, false);
-        refPrintFixed(ext, 0, 0, 15, 1, false);
+        tic_api_print(Tic, text, 0, 0, 15, true, 1, false);
+        refPrintFixed(cells, 0, 0, 15, 1, false);
         expectFrame("print extension table frame");
 
         reset();
         refReset();
-        tic_api_print(Tic, ext, 0, 0, 15, true, 1, true);
-        refPrintFixed(ext, 0, 0, 15, 1, true);
+        tic_api_print(Tic, text, 0, 0, 15, true, 1, true);
+        refPrintFixed(cells, 0, 0, 15, 1, true);
         expectFrame("print extension alt table frame");
     }
 
     // Neighbours share their edges: every column of a fixed run of box
     // glyphs has ink somewhere in the row of cells, so no seam shows.
     reset();
-    tic_api_print(Tic, "\xC4\xC4\xC4\xC4", 10, 20, 15, true, 1, false);
+    tic_api_print(Tic, "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80", 10, 20, 15, true, 1, false);
     for(s32 i = 0; i < 4 * TIC_FONT_WIDTH; i++)
     {
         bool ink = false;
@@ -2236,7 +2254,7 @@ static void testPrintFont(void)
     }
 
     reset();
-    tic_api_print(Tic, "\xC4\xC4\xC4\xC4", 10, 30, 15, true, 1, true);
+    tic_api_print(Tic, "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80", 10, 30, 15, true, 1, true);
     for(s32 i = 0; i < 4 * TIC_ALTFONT_WIDTH; i++)
     {
         bool ink = false;
@@ -2249,8 +2267,8 @@ static void testPrintFont(void)
 
     reset();
     refReset();
-    tic_api_print(Tic, "\xC9\xCD\xCD\xBB\n\xBA  \xBA\n\xC8\xCD\xCD\xBC", 10, 40, 15, true, 1, false);
-    refPrintFixed("\xC9\xCD\xCD\xBB\n\xBA  \xBA\n\xC8\xCD\xCD\xBC", 10, 40, 15, 1, false);
+    tic_api_print(Tic, "\xE2\x95\x94\xE2\x95\x90\xE2\x95\x90\xE2\x95\x97\n\xE2\x95\x91  \xE2\x95\x91\n\xE2\x95\x9A\xE2\x95\x90\xE2\x95\x90\xE2\x95\x9D", 10, 40, 15, true, 1, false);
+    refPrintFixed("\x0D\x0B\x0B\x0E\n\x0C  \x0C\n\x0F\x0B\x0B\x10", 10, 40, 15, 1, false);
     expectFrame("print box table frame");
 
     memset(Tic->ram->sprites.data, 0, sizeof(Tic->ram->sprites));

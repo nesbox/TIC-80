@@ -22,6 +22,7 @@
 
 #include "text.h"
 #include "defines.h"
+#include "fontmap.h"
 #include "ext/history.h"
 #include "script.h"
 
@@ -60,53 +61,9 @@ static inline bool iscloseparen_(Text* text, char c)
     return c == ')' || c == '}' || c == ']';
 }
 
-// The byte length of the UTF-8 sequence at pos; 1 for ASCII, an invalid lead,
-// a truncated sequence, an overlong, a surrogate or a value past U+10FFFF.
-static s32 sequenceLength(const char* pos)
-{
-    const u8 lead = (u8)*pos;
-    s32 length;
-    u32 min;
-    u32 cp;
-
-    if(lead >= 0xC2 && lead <= 0xDF)
-    {
-        length = 2;
-        min = 0x80;
-        cp = lead & 0x1F;
-    }
-    else if(lead >= 0xE0 && lead <= 0xEF)
-    {
-        length = 3;
-        min = 0x800;
-        cp = lead & 0x0F;
-    }
-    else if(lead >= 0xF0 && lead <= 0xF4)
-    {
-        length = 4;
-        min = 0x10000;
-        cp = lead & 0x07;
-    }
-    else
-        return 1;
-
-    for(s32 i = 1; i < length; i++)
-    {
-        if(!pos[i] || ((u8)pos[i] & 0xC0) != 0x80)
-            return 1;
-
-        cp = (cp << 6) | ((u8)pos[i] & 0x3F);
-    }
-
-    if(cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
-        return 1;
-
-    return length;
-}
-
 char* text_next(const char* pos)
 {
-    return (char*)pos + (*pos ? sequenceLength(pos) : 0);
+    return (char*)pos + (*pos ? tic_font_utf8_length(pos) : 0);
 }
 
 char* text_prev(const char* start, const char* pos)
@@ -120,7 +77,7 @@ char* text_prev(const char* start, const char* pos)
     while(lead > start && back < 4 && ((u8)*lead & 0xC0) == 0x80)
         lead--, back++;
 
-    return (char*)(lead + sequenceLength(lead) == pos ? lead : pos - 1);
+    return (char*)(lead + tic_font_utf8_length(lead) == pos ? lead : pos - 1);
 }
 
 char* text_snap(const char* start, const char* pos)
@@ -138,7 +95,7 @@ char* text_snap(const char* start, const char* pos)
             break;
     }
 
-    return (char*)(lead + sequenceLength(lead) > pos ? lead : pos);
+    return (char*)(lead + tic_font_utf8_length(lead) > pos ? lead : pos);
 }
 
 s32 text_columns(const char* start, const char* end)
@@ -165,8 +122,55 @@ char* text_pos_by_column(char* line, s32 column)
     return pos;
 }
 
+// The loaded code is valid UTF-8: invalid sequences become U+FFFD, so copy and
+// the project save open in an ordinary text editor.
+static void normalizeSource(char* buffer)
+{
+    const s32 size = (s32)strlen(buffer);
+    char* out = malloc((size_t)size * 3 + 1);
+
+    if(!out)
+        return;
+
+    s32 n = 0;
+
+    for(s32 i = 0; i < size;)
+    {
+        u32 codepoint = 0;
+        const s32 length = tic_font_utf8_next(buffer + i, size - i, &codepoint);
+
+        if(codepoint == 0xFFFD)
+        {
+            out[n++] = (char)0xEF;
+            out[n++] = (char)0xBF;
+            out[n++] = (char)0xBD;
+        }
+        else
+        {
+            memcpy(out + n, buffer + i, length);
+            n += length;
+        }
+
+        i += length;
+    }
+
+    out[n] = 0;
+
+    if(n < TIC_CODE_SIZE)
+        strcpy(buffer, out);
+    else
+    {
+        memcpy(buffer, out, TIC_CODE_SIZE - 1);
+        buffer[TIC_CODE_SIZE - 1] = 0;
+    }
+
+    free(out);
+}
+
 void text_init(Text* text, char* buffer, TextOptions options, bool (*historyEnabled)(void* host), void* host)
 {
+    normalizeSource(buffer);
+
     *text = (Text){
         .src = buffer,
         .state = calloc(TIC_CODE_SIZE, sizeof(CodeState)),
@@ -542,7 +546,7 @@ static void spreadSyntax(Text* text)
 
     for(s32 i = 0; src[i];)
     {
-        const s32 length = sequenceLength(src + i);
+        const s32 length = tic_font_utf8_length(src + i);
 
         for(s32 n = 1; n < length && i + n < TIC_CODE_SIZE; n++)
             text->state[i + n].syntax = text->state[i].syntax;

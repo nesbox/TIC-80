@@ -28,6 +28,7 @@
 #include "vi.h"
 #include "studio/ui.h"
 #include "studio/icons.h"
+#include "studio/keyboard.h"
 #include "studio/system.h"
 
 #include <stdio.h>
@@ -297,7 +298,16 @@ static inline s32 getFontWidth(Code* code)
 
 static inline void drawChar(tic_mem* tic, char symbol, s32 x, s32 y, u8 color, bool alt)
 {
-    tic_api_print(tic, (char[]){symbol, '\0'}, x, y, color, true, 1, alt);
+    // The editor carries glyph cells; print takes the character the cell draws.
+    char text[8] = {0};
+    const u32 codepoint = tic_font_codepoint((u8)symbol);
+
+    if(codepoint)
+        tic_font_utf8_encode(codepoint, text);
+    else
+        text[0] = '?';
+
+    tic_api_print(tic, text, x, y, color, true, 1, alt);
 }
 
 // The font cell of the character at pos: ASCII as itself, a mapped code point
@@ -321,7 +331,7 @@ static void drawTab(Code* code, s32 x, s32 y, s32 width, u8 color)
 
     for(s32 offset = 0; offset < width; offset += getFontWidth(code))
     {
-        drawChar(tic, '\t', x, y, color, code->altFont);
+        drawChar(tic, ' ', x, y, color, code->altFont);
         x += getFontWidth(code);
     }
 }
@@ -439,10 +449,12 @@ static void drawCode(Code* code, bool withCursor)
     {
         s32 length = 1;
         char symbol = codeCell(pointer, &length);
+        const bool tab = *pointer == '\t';
+        const bool newline = *pointer == '\n';
         s32 x_offset = getFontWidth(code);
         s32 column = (x - xStart) / getFontWidth(code);
 
-        if(symbol == '\t')
+        if(tab)
             x_offset *= getTabColumnWidth(&code->text, column);
 
         if(x >= -getFontWidth(code) && x < rect.x + rect.w && y >= -TIC_FONT_HEIGHT && y < TIC80_HEIGHT)
@@ -452,11 +464,8 @@ static void drawCode(Code* code, bool withCursor)
                 if(code->shadowText)
                     tic_api_rect(code->tic, x, y, getFontWidth(code) + 1, TIC_FONT_HEIGHT + 1, tic_color_black);
 
-                if(symbol == '\t')
+                if(tab)
                 {
-                    //NOTE: this logic assumes that the tab character is blank
-                    //is someone made a custom character for tab it won't show up
-                    //in the selection
                     drawTab(code, x, y, x_offset, tic_color_dark_grey);
                     tic_api_rect(code->tic, x - 1, y - 1, x_offset, TIC_FONT_HEIGHT + 1, selectColor);
                 }
@@ -469,9 +478,9 @@ static void drawCode(Code* code, bool withCursor)
             else
             {
                 if(code->shadowText)
-                    drawChar(code->tic, symbol, x + 1, y + 1, 0, code->altFont);
+                    drawChar(code->tic, tab || newline ? ' ' : symbol, x + 1, y + 1, 0, code->altFont);
 
-                if(symbol == '\t')
+                if(tab)
                     drawTab(code, x, y, x_offset, colors[syntaxPointer->syntax]);
                 else
                     drawChar(code->tic, symbol, x, y, colors[syntaxPointer->syntax], code->altFont);
@@ -479,7 +488,7 @@ static void drawCode(Code* code, bool withCursor)
         }
 
         if(code->text.cursor.position == pointer)
-            cursor.x = x, cursor.y = y, cursor.symbol = symbol;
+            cursor.x = x, cursor.y = y, cursor.symbol = (tab || newline) ? ' ' : symbol;
 
         if(code->matchedDelim == pointer)
         {
@@ -487,7 +496,7 @@ static void drawCode(Code* code, bool withCursor)
             matchedDelim.color = colors[syntaxPointer->syntax];
         }
 
-        if(symbol == '\n')
+        if(newline)
         {
             x = xStart;
             y += STUDIO_TEXT_HEIGHT;
@@ -1070,6 +1079,10 @@ static void drawFilterMatch(Code* code, s32 x, s32 y, const char* orig, s32 size
     {
         s32 length = 1;
         char symbol = codeCell(orig, &length);
+
+        if(*orig == '\t' || *orig == '\n')
+            symbol = ' ';
+
         bool match = tolower((u8)symbol) == tolower((u8)(*filter));
         u8 color = match ? tic_color_orange : tic_color_white;
 
@@ -1181,6 +1194,7 @@ void codePicker(Code* code)
         return;
 
     picker_open(&code->picker);
+    keyboard_flush_text();
 }
 
 // ESC closes the picker before the studio's own escape sends the key on.
@@ -1190,6 +1204,7 @@ bool codePickerEscape(Code* code)
         return false;
 
     code->picker.view.open = false;
+    keyboard_flush_text();
     return true;
 }
 
@@ -1328,6 +1343,7 @@ static void processPicker(Code* code)
             tic_key_down,
             tic_key_tab,
             tic_key_return,
+            tic_key_numpadenter,
             tic_key_escape,
         };
     // clang-format on
@@ -1337,7 +1353,10 @@ static void processPicker(Code* code)
             break;
 
     if(!code->picker.view.open)
+    {
+        keyboard_flush_text();
         return;
+    }
 
     if(!code->view->frame.pointerOwned)
     {
@@ -1348,6 +1367,9 @@ static void processPicker(Code* code)
         if(code->deps.mouse[tic_mouse_left].click)
             picker_click(&code->picker, &deps, mouse.x, mouse.y);
     }
+
+    if(!code->picker.view.open)
+        keyboard_flush_text();
 }
 
 static void updateGotoCode(Code* code);
@@ -2065,12 +2087,15 @@ static void textReplaceTick(Code* code)
     {
         if(*code->popup.text && code->popup.offset == NULL)
         {
-            code->popup.text[strlen(code->popup.text) - 1] = '\0';
+            char* end = code->popup.text + strlen(code->popup.text);
+            *text_prev(code->popup.text, end) = '\0';
         }
         else if(*code->popup.text)
         {
-            if(strlen(code->popup.offset) - strlen(" WITH:") > 0)
-                code->popup.text[strlen(code->popup.text) - 1] = '\0';
+            char* end = code->popup.text + strlen(code->popup.text);
+
+            if(end > code->popup.offset)
+                *text_prev(code->popup.offset, end) = '\0';
         }
     }
 

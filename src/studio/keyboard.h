@@ -53,6 +53,9 @@ bool keyboard_pressed_once(tic_mem* tic, s32 key);
 bool keyboard_enter(tic_mem* tic, s32 hold, s32 period);
 char keyboard_text(tic_mem* tic);
 
+// Drops a typed character read ahead and the platform's queued text.
+void keyboard_flush_text(void);
+
 // Whether the platform typed a printable character this frame; the character
 // is kept for the editor's next keyboard_text(). An Alt shortcut checks this
 // so a layout that types with Alt keeps its characters.

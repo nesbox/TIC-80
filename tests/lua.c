@@ -34,9 +34,9 @@ static u64 screenHash(tic_mem* tic)
     return hash;
 }
 
-// The picker's Lua form: the escape prints the slot's glyph, as a raw byte
-// does. The code is the one ALT+C writes into a string.
-static void testByteEscape(tic_mem* tic)
+// The picker inserts the character into the source; Lua hands the UTF-8 bytes
+// to the core, which draws the same collection glyph as a C print.
+static void testUtf8Print(tic_mem* tic)
 {
     static tic_tick_data data = {.error = onError};
     tic_core* core = (tic_core*)tic;
@@ -44,21 +44,20 @@ static void testByteEscape(tic_mem* tic)
     core->data = &data;
     core->currentScript = Script;
 
-    assert(Script->init(tic, "function TIC() print(\"\\xB3\", 0, 0, 15, true) end"));
+    assert(Script->init(tic, "function TIC() print(\"\xE2\x94\x82\", 0, 0, 15, true) end"));
 
     tic_api_cls(tic, 0);
     Script->boot(tic);
     Script->tick(tic);
 
-    const u64 escaped = screenHash(tic);
+    const u64 scripted = screenHash(tic);
 
     tic_api_cls(tic, 0);
-    tic_api_print(tic, "\xB3", 0, 0, 15, true, 1, false);
+    tic_api_print(tic, "\xE2\x94\x82", 0, 0, 15, true, 1, false);
 
-    assert(screenHash(tic) == escaped);
-    assert(!Script->unicode && Script->byteEscape && strcmp(Script->byteEscape, "\\x%02X") == 0);
+    assert(screenHash(tic) == scripted);
 
-    puts("lua byte escape ok");
+    puts("lua utf8 print ok");
 }
 
 static void setCode(tic_mem* tic, const char* code)
@@ -117,7 +116,7 @@ int main(void)
     setCode(tic, "-- title:  a very long cart title that goes on and on and on forever\nfunction TIC() end\n");
     assert(Script->errorLine(tic, "[string \"-- title:  a very long cart title that goes o...\"]:5: boom") == 5);
 
-    testByteEscape(tic);
+    testUtf8Print(tic);
 
     tic_core_close(tic);
     puts("Lua runtime tests passed");

@@ -736,13 +736,13 @@ static void testHelpFill(void)
 // glyph: the rules are 37 cells wide, so the sizes the rows report stay put.
 static void assertTablePrompt(Host* host)
 {
-    const char* bottom = "\xC8"
-                         "\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-                         "\xCA"
-                         "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-                         "\xCA"
-                         "\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-                         "\xBC";
+    const char* bottom = "\x0F"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x14"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x14"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x10";
     s32 at = found(host, bottom);
     assert(at >= 0);
 
@@ -766,15 +766,15 @@ static void testHelpRam(void)
 
     hostTick(host);
 
-    assert(said(host, "\xC9\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBB"));
+    assert(said(host, "\x0D\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0E"));
 
-    const s32 rule = found(host, "\xC9\xCD");
+    const s32 rule = found(host, "\x0D\x0B");
     assert(rule >= 0 && host->console->color[rule] == tic_color_dark_grey);
-    assert(said(host, "\xCC\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCB"));
-    assert(said(host, "\xCC\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCE"));
-    assert(said(host, "\xBA ADDR  \xBA INFO              \xBA BYTES \xBA"));
-    assert(said(host, "\xBA 14604 \xBA FONT"));
-    assert(said(host, "\xBA 14EA4 \xBA ALT FONT"));
+    assert(said(host, "\x11\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x13"));
+    assert(said(host, "\x11\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x15"));
+    assert(said(host, "\x0C ADDR  \x0C INFO              \x0C BYTES \x0C"));
+    assert(said(host, "\x0C 14604 \x0C FONT"));
+    assert(said(host, "\x0C 14EA4 \x0C ALT FONT"));
     assert(!said(host, "+-----------------------------------+"));
     assertTablePrompt(host);
 
@@ -788,8 +788,8 @@ static void testHelpRam(void)
 
     hostTick(host);
 
-    assert(said(host, "\xBA          16KB VRAM LAYOUT         \xBA"));
-    assert(said(host, "\xBA 00000 \xBA SCREEN"));
+    assert(said(host, "\x0C          16KB VRAM LAYOUT         \x0C"));
+    assert(said(host, "\x0C 00000 \x0C SCREEN"));
     assert(!said(host, "+-------+-------------------+-------+"));
     assertTablePrompt(host);
 
@@ -832,8 +832,8 @@ static void testHelpRamCopy(void)
     hostAnswer(host, (ConsoleAnswer){.name = ""});
     hostTick(host);
 
-    const s32 top = found(host, "\xC9\xCD");
-    const s32 bottom = found(host, "\xC8\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCA");
+    const s32 top = found(host, "\x0D\x0B");
+    const s32 bottom = found(host, "\x0F\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x14");
     assert(top >= 0 && bottom > top);
 
     host->console->select.start = host->console->text + top;
@@ -858,15 +858,10 @@ static void testHelpRamCopy(void)
     assert(strncmp(end - 3, "\xE2\x95\x9D", 3) == 0); // ╝
     assert(end - last == 37 * 3);
 
-    // Decoded back, the table is the console's own slot grid.
-    char* slots = tic_font_slots_from_utf8(Clipboard);
-    assert(slots);
-    assert(slots[0] == '\xC9');
-
-    const char* slotLast = strrchr(slots, '\n') + 1;
-    assert(strlen(slotLast) == 37);
-    assert(slotLast[0] == '\xC8' && slotLast[36] == '\xBC');
-    free(slots);
+    // The console's own grid holds the same cells.
+    assert(host->console->text[top] == 0x0D);
+    assert(host->console->text[bottom] == 0x0F);
+    assert(host->console->text[bottom + 36] == 0x10);
 
     free(Clipboard);
     Clipboard = NULL;
@@ -888,8 +883,8 @@ static void testSelectionRowBreak(void)
     char* buffer = host->console->text;
     const s32 at = ConsoleRow - 1;
 
-    buffer[at] = (char)0xAA;     // the key, four UTF-8 bytes
-    buffer[at + 1] = (char)0xAB; // the coin, four too
+    buffer[at] = (char)0xD5;     // the key, four UTF-8 bytes
+    buffer[at + 1] = (char)0xD6; // the coin, four too
 
     host->console->select.start = buffer + at;
     host->console->select.end = buffer + at + 2;
@@ -918,16 +913,16 @@ static void testUtf8Input(void)
     hostAnswer(host, (ConsoleAnswer){.name = ""});
 
     console_trace(host->console, "cart " "\xE2\x94\x82" ".tic", tic_color_white);
-    assert(said(host, "\xB3" ".tic"));
+    assert(said(host, "\x01" ".tic"));
     assert(!said(host, "\xE2\x94\x82"));
 
     // The printed path copies back as the same UTF-8.
     {
-        const s32 at = found(host, "cart \xB3.tic");
+        const s32 at = found(host, "cart \x01.tic");
         assert(at >= 0);
 
         host->console->select.start = host->console->text + at;
-        host->console->select.end = host->console->text + at + (s32)strlen("cart \xB3.tic");
+        host->console->select.end = host->console->text + at + (s32)strlen("cart \x01.tic");
 
         pressKey(host, tic_key_c, tic_key_ctrl);
         hostTick(host);
@@ -942,7 +937,7 @@ static void testUtf8Input(void)
     assert(ask.kind == CONSOLE_ASK_NONE);
 
     assert(host->console->input.pos == 2);
-    assert(host->console->input.text[0] == (char)0xB3);
+    assert(host->console->input.text[0] == (char)0x01);
     assert(host->console->input.text[1] == 'x');
     assert(host->console->input.text[2] == '\0');
     assert(promptAtInput(host));
@@ -952,6 +947,37 @@ static void testUtf8Input(void)
     hostFree(host);
 
     puts("utf8 input ok");
+}
+
+// A pasted command with a newline or a tab must not run or break the line.
+static void testPasteControls(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    tic_sys_clipboard_set("run\n");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+    assert(host->console->input.pos == 3);
+    assert(memcmp(host->console->input.text, "run", 3) == 0);
+    assert(host->console->input.text[3] == 0);
+
+    tic_sys_clipboard_set("a\tb");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+    assert(host->console->input.pos == 5);
+    assert(memcmp(host->console->input.text, "runab", 5) == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("paste controls ok");
 }
 
 static void testExportHelp(void)
@@ -2271,6 +2297,7 @@ int main(void)
     testHelpRamCopy();
     testSelectionRowBreak();
     testUtf8Input();
+    testPasteControls();
     testExportHelp();
     testErrorLink();
     testShelfLogin();

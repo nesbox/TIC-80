@@ -33,22 +33,22 @@ typedef struct
     u8 slot;
 } tic_font_symbol;
 
-// The forward table in code point order: 127 entries, slot 0xFF absent.
+// The forward table in code point order: 160 collection entries.
 const tic_font_symbol* tic_font_symbols(s32* count);
 
-// The extension slot of a code point, or TIC_FONT_SLOT_NONE.
+// The collection cell of a code point, or TIC_FONT_SLOT_NONE; ASCII is itself.
 u8 tic_font_slot(u32 codepoint);
 
-// The code point a slot draws; ASCII is its own code point and 0xFF is 0.
+// The code point a cell draws; ASCII is its own, 0xFF is 0.
 u32 tic_font_codepoint(u8 slot);
-
-// The slots of a UTF-8 string, one byte each; NULL when nothing changed or
-// allocation failed, so callers fall back to the original bytes.
-char* tic_font_slots_from_utf8(const char* text);
 
 // Decodes the sequence at text (size bytes at most); returns its byte length.
 // ASCII is itself, an invalid sequence is U+FFFD and one byte.
 s32 tic_font_utf8_next(const char* text, s32 size, u32* codepoint);
+
+// The byte length of the NUL-terminated sequence at text; 1 for ASCII or an
+// invalid sequence.
+s32 tic_font_utf8_length(const char* text);
 
 // Writes the code point as UTF-8; returns the byte count.
 s32 tic_font_utf8_encode(u32 codepoint, char* out);

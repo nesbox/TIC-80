@@ -111,6 +111,14 @@ char keyboard_text(tic_mem* tic)
     return text;
 }
 
+void keyboard_flush_text(void)
+{
+    pendingText = '\0';
+
+    char text;
+    while(tic_sys_keyboard_text(&text)) {}
+}
+
 bool keyboard_text_typed(tic_mem* tic)
 {
     char text = keyboard_text(tic);

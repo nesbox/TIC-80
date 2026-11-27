@@ -131,7 +131,7 @@ int main(void)
     u64 boxFrame = screenHash(tic);
 
     tic_api_cls(tic, 0);
-    tic_api_print(tic, "\xB3", 0, 0, 15, true, 1, false);
+    tic_api_print(tic, "\xE2\x94\x82", 0, 0, 15, true, 1, false);
     assert(screenHash(tic) == boxFrame);
 
     // A code point the font lacks draws the fallback.
@@ -151,7 +151,7 @@ int main(void)
     u64 keyFrame = screenHash(tic);
 
     tic_api_cls(tic, 0);
-    tic_api_print(tic, "\xAA", 0, 0, 15, true, 1, false);
+    tic_api_print(tic, "\xF0\x9F\x94\x91", 0, 0, 15, true, 1, false);
     assert(screenHash(tic) == keyFrame);
 
     tic_api_cls(tic, 0);
@@ -165,7 +165,7 @@ int main(void)
     u64 shieldFrame = screenHash(tic);
 
     tic_api_cls(tic, 0);
-    tic_api_print(tic, "\xAF", 0, 0, 15, true, 1, false);
+    tic_api_print(tic, "\xF0\x9F\x9B\xA1", 0, 0, 15, true, 1, false);
     assert(screenHash(tic) == shieldFrame);
 
     tic_api_cls(tic, 0);
@@ -176,7 +176,7 @@ int main(void)
     // Widths: a trimmed glyph, fixed scale, and font's fixed cell.
     Script->eval(tic, "pmem(9, print('\\u2502', 0, 0, 15, false));"
                       "pmem(10, print('\\u2502', 0, 0, 15, true, 2));"
-                      "pmem(11, font('\\u2502', 0, 20, -1, 6, 6, true));");
+                      "pmem(11, font('\\xB3', 0, 20, -1, 6, 6, true));");
     assert(ErrorCount == 0);
     assert(tic->ram->persistent.data[9] == 2);
     assert(tic->ram->persistent.data[10] == 12);

@@ -22,6 +22,7 @@
 
 #include "api.h"
 #include "core.h"
+#include "fontmap.h"
 #include "tilesheet.h"
 
 #include <string.h>
@@ -859,6 +860,53 @@ static s32 drawText(tic_core* core, tic_tilesheet* font_face, const char* text, 
     return pos > MAX ? pos - x : MAX - x;
 }
 
+// print's text is UTF-8: one collection cell a code point, controls handled,
+// an unknown character and an invalid sequence as '?'.
+static s32 drawTextUtf8(tic_core* core, tic_tilesheet* font_face, const char* text, s32 x, s32 y, s32 width, s32 height, bool fixed, u8* mapping, s32 scale)
+{
+    s32 pos = x;
+    s32 MAX = x;
+    const s32 size = (s32)strlen(text);
+
+    for(s32 i = 0; i < size;)
+    {
+        u32 codepoint = 0;
+        const s32 length = tic_font_utf8_next(text + i, size - i, &codepoint);
+        i += length;
+
+        if(codepoint == '\n')
+        {
+            if(pos > MAX)
+                MAX = pos;
+
+            pos = x;
+            y += height * scale;
+            continue;
+        }
+
+        if(codepoint == '\t')
+        {
+            pos += width * scale;
+            continue;
+        }
+
+        // The control cells hold collection glyphs; only LF and TAB advance.
+        if(codepoint < 0x20 || codepoint == 0x7F || codepoint == 0xFE0E || codepoint == 0xFE0F)
+            continue;
+
+        u8 cell = tic_font_slot(codepoint);
+
+        if(cell == TIC_FONT_SLOT_NONE)
+            cell = '?';
+
+        tic_tileptr font_char = tic_tilesheet_gettile(font_face, cell, true);
+        s32 glyph = drawChar(core, &font_char, pos, y, scale, fixed, mapping);
+        pos += ((!fixed && glyph) ? glyph + 1 : width) * scale;
+    }
+
+    return pos > MAX ? pos - x : MAX - x;
+}
+
 void tic_api_clip(tic_mem* memory, s32 x, s32 y, s32 width, s32 height)
 {
     tic_core* core = (tic_core*)memory;
@@ -964,7 +1012,7 @@ s32 tic_api_print(tic_mem* memory, const char* text, s32 x, s32 y, u8 color, boo
 
     // Compatibility : print uses reduced width for non-fixed space
     if(!fixed) width -= 2;
-    return drawText((tic_core*)memory, &font_face, text, x, y, width, font->height, fixed, mapping, scale, 0);
+    return drawTextUtf8((tic_core*)memory, &font_face, text, x, y, width, font->height, fixed, mapping, scale);
 }
 
 void tic_api_spr(tic_mem* memory, s32 index, s32 x, s32 y, s32 w, s32 h, u8* trans_colors, u8 trans_count, s32 scale, tic_flip flip, tic_rotate rotate)

@@ -29,7 +29,7 @@
 
 struct tic_script;
 
-// The character picker: a 16x8 grid of the font's extension slots, 0x7F-0xFE.
+// The character picker: the 160 collection glyphs in a 20x8 grid, both faces.
 // The editor reads the keys and the pointer; the module owns selection, text, drawing.
 
 typedef struct
@@ -51,12 +51,12 @@ typedef struct
 typedef struct
 {
     PickerView view;
-    s32 index; // the selected slot, slot 0x7F + index
+    s32 index; // the collection index; collection i<32 is cell i, else 0x7F+i-32
 
 } Picker;
 
-#define PICKER_COLS  16
-#define PICKER_SLOTS 128
+#define PICKER_COLS  20
+#define PICKER_SLOTS 160
 
 void picker_init(Picker*);
 void picker_open(Picker*);
@@ -68,18 +68,16 @@ bool picker_key(Picker*, const PickerDeps*, tic_key key);
 void picker_hover(Picker*, const PickerDeps*, s32 x, s32 y);
 bool picker_click(Picker*, const PickerDeps*, s32 x, s32 y);
 
-// The text the selected slot would insert now. Inside a string the text stands
-// alone; otherwise the language's primary quotes wrap it.
+// The text the selected glyph would insert now. Inside a string the character
+// stands alone; otherwise the language's primary quotes wrap it.
 const char* picker_insert_text(const Picker*, const PickerDeps*, char* buffer, s32 size);
 const char* picker_slot_hex(const Picker*, char* buffer);
-const char* picker_category(u8 slot);
+const char* picker_category(u8 cell);
 
-// A slot a Unicode language cannot pick twice: 0x9E draws the 0xFE character.
-bool picker_slot_enabled(const Picker*, const PickerDeps*, u8 slot);
-// The alt face has no glyph for the slot.
-bool picker_slot_empty(tic_mem* tic, u8 slot);
+// The alt face has no glyph for the cell.
+bool picker_slot_empty(tic_mem* tic, u8 cell);
 
-// The cell a slot index is drawn in, for the pointer.
+// The cell a collection index is drawn in, for the pointer.
 void picker_cell_rect(s32 index, tic_rect* rect);
 
 void picker_draw(const Picker*, const PickerDeps*, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim);

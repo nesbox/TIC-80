@@ -186,11 +186,10 @@ enum
         "will be printed in a `box` of the same size, "                                                                 \
         "so the character `i` will occupy the same width as the character `w` for example.\n"                           \
         "When fixed width is false, there will be a single space between each character.\n"                             \
-        "Bytes 0x7F-0xFE print the extended glyphs: 0xB0-0xFE follow CP437's positions "                                \
-        "(shades, box drawing, blocks, Greek and math), 0x7F-0xAF are arrows, shapes and icons, and 0xFF stays "        \
-        "reserved. The core takes one byte a glyph; JS and Python map the font's Unicode characters to those "          \
-        "bytes (a character the font lacks draws `?`), and every other language passes bytes. Draw box and block "      \
-        "glyphs with fixed=true so they join.\n"                                                                        \
+        "The text is UTF-8, one glyph per code point. ASCII is itself; the 160-glyph game collection draws from "       \
+        "its characters (box drawing, blocks, arrows, shapes, game icons and math), and a character the font lacks "     \
+        "draws `?`. `\\n` starts a line, `\\t` advances a blank cell and the other control characters are skipped. "    \
+        "Draw box and block glyphs with fixed=true so they join.\n"                                                     \
         "\nTips:\n"                                                                                                     \
         "- To use a custom rastered font, check out `font()`.\n"                                                        \
         "- To print to the console, check out `trace()`.",                                                              \
@@ -658,7 +657,8 @@ enum
         "font(text x y chromakey char_width char_height fixed=false scale=1 alt=false) -> width",                       \
                                                                                                                         \
         "Print string with font defined in foreground sprites.\n"                                                       \
-        "JS and Python map the font's Unicode characters; other languages pass bytes.\n"                                \
+        "The text is a byte string of sprite indices; alt adds 128. In JS and Python, `\\xNN` addresses byte NN; "      \
+        "characters above U+00FF pass as their UTF-8 bytes.\n"                                                           \
         "To simply print to the screen, check out `print()`.\n"                                                         \
         "To print to the console, check out `trace()`.",                                                                \
         9,                                                                                                              \

@@ -319,6 +319,7 @@ if(BUILD_TESTS)
     set(CODE_TEXT_TEST_SRC
         ${CMAKE_SOURCE_DIR}/tests/code_text.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
+        ${CMAKE_SOURCE_DIR}/src/fontmap.c
         ${CMAKE_SOURCE_DIR}/src/ext/history.c
     )
 
@@ -329,6 +330,7 @@ if(BUILD_TESTS)
         ${CMAKE_SOURCE_DIR}/tests/code_find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
+        ${CMAKE_SOURCE_DIR}/src/fontmap.c
         ${CMAKE_SOURCE_DIR}/src/ext/history.c
     )
 

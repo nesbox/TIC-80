@@ -220,7 +220,7 @@ static const struct HotkeysRowCodeEditor
         {"ALT+C", "Open the character picker."},
         {
             "UTF-8",
-            "The editor and console show one glyph per character. A byte language prints the source bytes, so insert glyphs with ALT+C: the character for JS/Python, the byte escape for the others.",
+            "The editor and console show one glyph per character. print() takes UTF-8 in every language; ALT+C inserts the character.",
         },
         {"RIGHT CLICK", "Drag."},
         {"SCROLL WHEEL", "Vertical scrolling."},
@@ -587,7 +587,11 @@ static s32 consoleCell(const char* text, char* symbol)
     u32 codepoint = 0;
     const s32 length = tic_font_utf8_next(text, 4, &codepoint);
 
-    if(codepoint < 0x80)
+    if(codepoint == '\n')
+        *symbol = '\n';
+    else if(codepoint < 0x20 || codepoint == 0x7F || codepoint == 0xFE0E || codepoint == 0xFE0F)
+        *symbol = ' ';
+    else if(codepoint < 0x80)
         *symbol = (char)codepoint;
     else
     {
@@ -4080,7 +4084,23 @@ static const KeyRow KeyRows[] =
         {94, "NUMPERIOD"},
 };
 
-// The RAM/VRAM tables share one 37-column layout: 7 / 19 / 7, a byte a glyph.
+// The RAM/VRAM tables share one 37-column layout: 7 / 19 / 7, a cell a glyph.
+// The double-line box characters are cells 11-21 of the collection.
+enum
+{
+    BoxH = 11,
+    BoxV = 12,
+    BoxTL = 13,
+    BoxTR = 14,
+    BoxBL = 15,
+    BoxBR = 16,
+    BoxML = 17,
+    BoxMR = 18,
+    BoxMT = 19,
+    BoxMB = 20,
+    BoxX = 21,
+};
+
 static char* boxRepeat(char* ptr, u8 symbol, s32 count)
 {
     while(count--)
@@ -4106,19 +4126,19 @@ static s32 createRamTable(char* buf)
     char* ptr = buf;
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xC9, 0xCD, 0xCD, 0xBB);
-    ptr += sprintf(ptr, "\n\xBA           96KB RAM LAYOUT         \xBA");
+    ptr = boxRule(ptr, BoxTL, BoxH, BoxH, BoxTR);
+    ptr += sprintf(ptr, "\n%c           96KB RAM LAYOUT         %c", BoxV, BoxV);
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xCC, 0xCD, 0xCB, 0xB9);
-    ptr += sprintf(ptr, "\n\xBA ADDR  \xBA INFO              \xBA BYTES \xBA");
+    ptr = boxRule(ptr, BoxML, BoxH, BoxMT, BoxMR);
+    ptr += sprintf(ptr, "\n%c ADDR  %c INFO              %c BYTES %c", BoxV, BoxV, BoxV, BoxV);
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xCC, 0xCD, 0xCE, 0xB9);
+    ptr = boxRule(ptr, BoxML, BoxH, BoxX, BoxMR);
 
     for(const RamRow *row = RamRows, *end = row + COUNT_OF(RamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n\xBA %05X \xBA %-17s \xBA %-5i \xBA", row->addr, row->info, (row + 1)->addr - row->addr);
+        ptr += sprintf(ptr, "\n%c %05X %c %-17s %c %-5i %c", BoxV, row->addr, BoxV, row->info, BoxV, (row + 1)->addr - row->addr, BoxV);
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xC8, 0xCD, 0xCA, 0xBC);
+    ptr = boxRule(ptr, BoxBL, BoxH, BoxMB, BoxBR);
     *ptr++ = '\n';
     *ptr = '\0';
 
@@ -4130,19 +4150,19 @@ static s32 createVRamTable(char* buf)
     char* ptr = buf;
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xC9, 0xCD, 0xCD, 0xBB);
-    ptr += sprintf(ptr, "\n\xBA          16KB VRAM LAYOUT         \xBA");
+    ptr = boxRule(ptr, BoxTL, BoxH, BoxH, BoxTR);
+    ptr += sprintf(ptr, "\n%c          16KB VRAM LAYOUT         %c", BoxV, BoxV);
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xCC, 0xCD, 0xCB, 0xB9);
-    ptr += sprintf(ptr, "\n\xBA ADDR  \xBA INFO              \xBA BYTES \xBA");
+    ptr = boxRule(ptr, BoxML, BoxH, BoxMT, BoxMR);
+    ptr += sprintf(ptr, "\n%c ADDR  %c INFO              %c BYTES %c", BoxV, BoxV, BoxV, BoxV);
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xCC, 0xCD, 0xCE, 0xB9);
+    ptr = boxRule(ptr, BoxML, BoxH, BoxX, BoxMR);
 
     for(const RamRow *row = VRamRows, *end = row + COUNT_OF(VRamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n\xBA %05X \xBA %-17s \xBA %-5i \xBA", row->addr, row->info, (row + 1)->addr - row->addr);
+        ptr += sprintf(ptr, "\n%c %05X %c %-17s %c %-5i %c", BoxV, row->addr, BoxV, row->info, BoxV, (row + 1)->addr - row->addr, BoxV);
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, 0xC8, 0xCD, 0xCA, 0xBC);
+    ptr = boxRule(ptr, BoxBL, BoxH, BoxMB, BoxBR);
     *ptr++ = '\n';
     *ptr = '\0';
 
@@ -4557,25 +4577,22 @@ static void onHelp_fill(Console* console)
 }
 
 #ifndef BAREMETALPI
-// The console buffer keeps a byte a glyph; the CLI prints UTF-8, so the CP437
-// box bytes become their Unicode characters there.
-// clang-format off
-static const u16 BoxCodepoints[] =
-{
-    0x2502, 0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551,
-    0x2557, 0x255D, 0x255C, 0x255B, 0x2510, 0x2514, 0x2534, 0x252C,
-    0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569,
-    0x2566, 0x2560, 0x2550, 0x256C, 0x2567, 0x2568, 0x2564, 0x2565,
-    0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C,
-};
-// clang-format on
-
+// The console buffer keeps a glyph cell; the CLI prints UTF-8, so the table's
+// collection cells become their characters there.
 static void printSymbol(u8 symbol)
 {
-    if(symbol >= 0xB3 && symbol <= 0xDA)
+    if(symbol == '\n')
+        putchar('\n');
+    else if(symbol < 0x20)
     {
-        const u16 cp = BoxCodepoints[symbol - 0xB3];
-        printf("%c%c%c", (char)(0xE0 | (cp >> 12)), (char)(0x80 | ((cp >> 6) & 0x3F)), (char)(0x80 | (cp & 0x3F)));
+        const u32 codepoint = tic_font_codepoint(symbol);
+
+        if(codepoint)
+        {
+            char utf8[4];
+            const s32 size = tic_font_utf8_encode(codepoint, utf8);
+            fwrite(utf8, 1, size, stdout);
+        }
     }
     else
         putchar(symbol);
@@ -4601,7 +4618,7 @@ static void printTable(Console* console, const char* text)
         {
             u8 color = CONSOLE_FRONT_TEXT_COLOR;
 
-            if(symbol == '+' || symbol == '|' || symbol == '-' || (symbol >= 0xB3 && symbol <= 0xDA))
+            if(symbol == '+' || symbol == '|' || symbol == '-' || (symbol < 0x20 && symbol != '\n'))
                 color = tic_color_dark_grey;
 
             setSymbol(console, (char)symbol, color, cursorOffset(console));
@@ -5122,7 +5139,7 @@ static char* getSelectionText(Console* console)
             {
                 const u8 cell = (u8)*ptr;
 
-                if(cell < 0x7F)
+                if(cell >= 0x20 && cell < 0x7F)
                     *dst++ = (char)cell;
                 else
                 {
@@ -5185,11 +5202,37 @@ static void copyFromClipboard(Console* console)
 
         if(clipboard)
         {
-            // UTF-8 maps to the slot grid at the boundary; bytes the decoder
-            // keeps as they are (ASCII, invalid) go in as cells too.
-            char* slots = tic_font_slots_from_utf8(clipboard);
-            insertInputText(console, slots ? slots : clipboard);
-            free(slots);
+            // UTF-8 becomes the slot grid; controls are dropped, so a copied
+            // command with a newline cannot run anything.
+            const s32 size = (s32)strlen(clipboard);
+            char* cells = malloc(size + 1);
+
+            if(cells)
+            {
+                s32 n = 0;
+
+                for(s32 i = 0; i < size;)
+                {
+                    u32 codepoint = 0;
+                    i += tic_font_utf8_next(clipboard + i, size - i, &codepoint);
+
+                    if(codepoint < 0x20 || codepoint == 0x7F ||
+                       codepoint == 0xFE0E || codepoint == 0xFE0F)
+                        continue;
+
+                    if(codepoint < 0x80)
+                        cells[n++] = (char)codepoint;
+                    else
+                    {
+                        const u8 slot = tic_font_slot(codepoint);
+                        cells[n++] = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+                    }
+                }
+
+                cells[n] = 0;
+                insertInputText(console, cells);
+                free(cells);
+            }
 
             tic_sys_clipboard_free(clipboard);
         }
