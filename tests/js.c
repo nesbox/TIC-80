@@ -39,6 +39,21 @@ static u8 pixel(tic_mem* tic, s32 x, s32 y)
     return tic_tool_peek4(tic->ram->vram.screen.data, y * TIC80_WIDTH + x);
 }
 
+// The whole frame, so a mapped character is compared with its slot's drawing.
+static u64 screenHash(tic_mem* tic)
+{
+    const u8* screen = tic->ram->vram.screen.data;
+    u64 hash = 1469598103934665603ull;
+
+    for(s32 i = 0; i < TIC80_WIDTH * TIC80_HEIGHT / 2; i++)
+    {
+        hash ^= screen[i];
+        hash *= 1099511628211ull;
+    }
+
+    return hash;
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -109,12 +124,53 @@ int main(void)
     assert(ErrorCount == 0);
     assert(tic->ram->persistent.data[8] == 124);
 
-    // A Latin-1 code point is one system-font byte, not its UTF-8 pair.
-    Script->eval(tic, "pmem(9, print('\\u00B3', 0, 0, 15, true));"
-                      "pmem(10, font('\\u00B3', 0, 20, -1, 6, 6, true));");
+    // A box character draws its slot, the same frame as the byte reference.
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u2502', 0, 0, 15, true);");
     assert(ErrorCount == 0);
-    assert(tic->ram->persistent.data[9] == 6);
-    assert(tic->ram->persistent.data[10] == 6);
+    u64 boxFrame = screenHash(tic);
+
+    tic_api_cls(tic, 0);
+    tic_api_print(tic, "\xB3", 0, 0, 15, true, 1, false);
+    assert(screenHash(tic) == boxFrame);
+
+    // A code point the font lacks draws the fallback.
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u00B3', 0, 0, 15, true);");
+    assert(ErrorCount == 0);
+    u64 missingFrame = screenHash(tic);
+
+    tic_api_cls(tic, 0);
+    tic_api_print(tic, "?", 0, 0, 15, true, 1, false);
+    assert(screenHash(tic) == missingFrame);
+
+    // A 4-byte icon draws its glyph, with or without the variation selector.
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u{1F511}', 0, 0, 15, true);");
+    assert(ErrorCount == 0);
+    u64 keyFrame = screenHash(tic);
+
+    tic_api_cls(tic, 0);
+    tic_api_print(tic, "\xAA", 0, 0, 15, true, 1, false);
+    assert(screenHash(tic) == keyFrame);
+
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u{1F6E1}\\uFE0F', 0, 0, 15, true);");
+    assert(ErrorCount == 0);
+    u64 shieldFrame = screenHash(tic);
+
+    tic_api_cls(tic, 0);
+    tic_api_print(tic, "\xAF", 0, 0, 15, true, 1, false);
+    assert(screenHash(tic) == shieldFrame);
+
+    // Widths: a trimmed glyph, fixed scale, and font's fixed cell.
+    Script->eval(tic, "pmem(9, print('\\u2502', 0, 0, 15, false));"
+                      "pmem(10, print('\\u2502', 0, 0, 15, true, 2));"
+                      "pmem(11, font('\\u2502', 0, 20, -1, 6, 6, true));");
+    assert(ErrorCount == 0);
+    assert(tic->ram->persistent.data[9] == 2);
+    assert(tic->ram->persistent.data[10] == 12);
+    assert(tic->ram->persistent.data[11] == 6);
     Script->tick(tic);
     assert(tic->ram->persistent.data[3] == 2);
 

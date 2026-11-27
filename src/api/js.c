@@ -22,6 +22,7 @@
 
 #include "core/core.h"
 
+#include "fontmap.h"
 #include "tools.h"
 
 #include <ctype.h>
@@ -207,11 +208,11 @@ static JSValue js_print(JSContext* ctx, JSValueConst this_val, s32 argc, JSValue
     bool alt = JS_ToBool(ctx, argv[6]);
 
     const char* source = text ? text : "nil";
-    char* latin1 = tic_tool_utf8_latin1(source);
+    char* slots = tic_font_slots_from_utf8(source);
 
-    s32 size = core->api.print(tic, latin1 ? latin1 : source, x, y, (u8)(color), fixed, scale, alt);
+    s32 size = core->api.print(tic, slots ? slots : source, x, y, (u8)(color), fixed, scale, alt);
 
-    free(latin1);
+    free(slots);
     JS_FreeCString(ctx, text);
 
     return JS_NewInt32(ctx, size);
@@ -944,11 +945,11 @@ static JSValue js_font(JSContext* ctx, JSValueConst this_val, s32 argc, JSValueC
     s32 scale = getInteger2(ctx, argv[7], 1);
     bool alt = JS_ToBool(ctx, argv[8]);
 
-    char* latin1 = tic_tool_utf8_latin1(text);
+    char* slots = tic_font_slots_from_utf8(text);
 
-    s32 size = scale ? core->api.font(tic, latin1 ? latin1 : text, x, y, &chromakey, 1, width, height, fixed, scale, alt) : 0;
+    s32 size = scale ? core->api.font(tic, slots ? slots : text, x, y, &chromakey, 1, width, height, fixed, scale, alt) : 0;
 
-    free(latin1);
+    free(slots);
     JS_FreeCString(ctx, text);
     return JS_NewInt32(ctx, size);
 }

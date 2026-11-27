@@ -98,12 +98,6 @@ if(BUILD_TESTS)
     target_link_libraries(ui-test PRIVATE tic80core)
     tic80_add_test(ui-test)
 
-    # The UTF-8 to Latin-1 mapping the JS and Python bindings do before the
-    # core sees a string: the byte mapping alone, no runtime.
-    add_executable(tools-test ${CMAKE_SOURCE_DIR}/tests/tools.c)
-    target_link_libraries(tools-test PRIVATE tic80core)
-    tic80_add_test(tools-test)
-
     # The font's code point table and its UTF-8 conversion: pure functions and
     # the regular face the core builds, so the core alone is enough.
     add_executable(fontmap-test ${CMAKE_SOURCE_DIR}/tests/fontmap.c)
