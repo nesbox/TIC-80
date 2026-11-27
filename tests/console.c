@@ -888,6 +888,20 @@ static void testUtf8Input(void)
     assert(said(host, "\xB3" ".tic"));
     assert(!said(host, "\xE2\x94\x82"));
 
+    // The printed path copies back as the same UTF-8.
+    {
+        const s32 at = found(host, "cart \xB3.tic");
+        assert(at >= 0);
+
+        host->console->select.start = host->console->text + at;
+        host->console->select.end = host->console->text + at + (s32)strlen("cart \xB3.tic");
+
+        pressKey(host, tic_key_c, tic_key_ctrl);
+        hostTick(host);
+
+        assert(Clipboard && strcmp(Clipboard, "cart \xE2\x94\x82.tic") == 0);
+    }
+
     tic_sys_clipboard_set("\xE2\x94\x82" "x");
 
     pressKey(host, tic_key_v, tic_key_ctrl);
