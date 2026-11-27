@@ -220,7 +220,7 @@ static const struct HotkeysRowCodeEditor
         {"ALT+C", "Open the character picker."},
         {
             "UTF-8",
-            "The editor shows one glyph per character. A byte language prints the source bytes, so insert glyphs with ALT+C: it writes the character for JS/Python and the byte escape for the others.",
+            "The editor and console show one glyph per character. A byte language prints the source bytes, so insert glyphs with ALT+C: the character for JS/Python, the byte escape for the others.",
         },
         {"RIGHT CLICK", "Drag."},
         {"SCROLL WHEEL", "Vertical scrolling."},
@@ -5104,8 +5104,9 @@ static char* getSelectionText(Console* console)
     s32 size = (s32)(end - start);
     if(size)
     {
-        // A cell is at most four UTF-8 bytes, and each row brings a newline.
-        size = size * 4 + size / CONSOLE_BUFFER_WIDTH + 1;
+        // A cell is at most four UTF-8 bytes, and every row boundary crossed
+        // brings a newline.
+        size = size * 4 + (size + CONSOLE_BUFFER_WIDTH - 1) / CONSOLE_BUFFER_WIDTH + 1;
         char* clipboard = malloc(size);
         memset(clipboard, 0, size);
         char* dst = clipboard;

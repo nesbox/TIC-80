@@ -875,6 +875,39 @@ static void testHelpRamCopy(void)
     puts("help ram copy ok");
 }
 
+// A selection that crosses a row boundary has room for the newline the copy
+// adds, even when both cells are four-byte glyphs.
+static void testSelectionRowBreak(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    char* buffer = host->console->text;
+    const s32 at = ConsoleRow - 1;
+
+    buffer[at] = (char)0xAA;     // the key, four UTF-8 bytes
+    buffer[at + 1] = (char)0xAB; // the coin, four too
+
+    host->console->select.start = buffer + at;
+    host->console->select.end = buffer + at + 2;
+
+    pressKey(host, tic_key_c, tic_key_ctrl);
+    hostTick(host);
+
+    assert(Clipboard);
+    assert(validUtf8(Clipboard));
+    assert(strcmp(Clipboard, "\xF0\x9F\x94\x91\n\xF0\x9F\xAA\x99") == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("selection row break ok");
+}
+
 // Printed UTF-8 takes one cell per code point; a paste maps it back to slots.
 static void testUtf8Input(void)
 {
@@ -2236,6 +2269,7 @@ int main(void)
     testHelpFill();
     testHelpRam();
     testHelpRamCopy();
+    testSelectionRowBreak();
     testUtf8Input();
     testExportHelp();
     testErrorLink();
