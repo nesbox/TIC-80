@@ -60,6 +60,90 @@ static inline bool iscloseparen_(Text* text, char c)
     return c == ')' || c == '}' || c == ']';
 }
 
+// The byte length of the UTF-8 sequence at pos; 1 for ASCII, an invalid lead
+// or a truncated sequence.
+static s32 sequenceLength(const char* pos)
+{
+    const u8 lead = (u8)*pos;
+    s32 length;
+
+    if(lead >= 0xC2 && lead <= 0xDF)
+        length = 2;
+    else if(lead >= 0xE0 && lead <= 0xEF)
+        length = 3;
+    else if(lead >= 0xF0 && lead <= 0xF4)
+        length = 4;
+    else
+        return 1;
+
+    for(s32 i = 1; i < length; i++)
+        if(!pos[i] || ((u8)pos[i] & 0xC0) != 0x80)
+            return 1;
+
+    return length;
+}
+
+char* text_next(const char* pos)
+{
+    return (char*)pos + (*pos ? sequenceLength(pos) : 0);
+}
+
+char* text_prev(const char* start, const char* pos)
+{
+    if(pos <= start)
+        return (char*)pos;
+
+    const char* lead = pos - 1;
+    s32 back = 1;
+
+    while(lead > start && back < 4 && ((u8)*lead & 0xC0) == 0x80)
+        lead--, back++;
+
+    return (char*)(lead + sequenceLength(lead) == pos ? lead : pos - 1);
+}
+
+char* text_snap(const char* start, const char* pos)
+{
+    if(pos <= start || ((u8)*pos & 0xC0) != 0x80)
+        return (char*)pos;
+
+    const char* lead = pos;
+
+    for(s32 back = 0; back < 3 && lead > start; back++)
+    {
+        lead--;
+
+        if(((u8)*lead & 0xC0) != 0x80)
+            break;
+    }
+
+    return (char*)(lead + sequenceLength(lead) > pos ? lead : pos);
+}
+
+s32 text_columns(const char* start, const char* end)
+{
+    s32 count = 0;
+    const char* pos = start;
+
+    while(pos < end && *pos)
+    {
+        pos = text_next(pos);
+        count++;
+    }
+
+    return count;
+}
+
+char* text_pos_by_column(char* line, s32 column)
+{
+    char* pos = line;
+
+    while(column-- > 0 && *pos && *pos != '\n')
+        pos = text_next(pos);
+
+    return pos;
+}
+
 void text_init(Text* text, char* buffer, TextOptions options, bool (*historyEnabled)(void* host), void* host)
 {
     *text = (Text){
@@ -429,6 +513,23 @@ start:
     }
 }
 
+// A multi-byte character's continuation bytes take the lead byte's state, so
+// the whole character colours and selects as one.
+static void spreadSyntax(Text* text)
+{
+    const char* src = text->src;
+
+    for(s32 i = 0; src[i];)
+    {
+        const s32 length = sequenceLength(src + i);
+
+        for(s32 n = 1; n < length && i + n < TIC_CODE_SIZE; n++)
+            text->state[i + n].syntax = text->state[i].syntax;
+
+        i += length;
+    }
+}
+
 void parseSyntaxColor(Text* text)
 {
     for(CodeState *s = text->state, *end = s + TIC_CODE_SIZE; s != end; ++s)
@@ -440,6 +541,8 @@ void parseSyntaxColor(Text* text)
     {
         parseCode(config, text->src, text->state);
     }
+
+    spreadSyntax(text);
 }
 
 char* getLineByPos(Text* text, char* pos)
@@ -533,7 +636,7 @@ char* getVisualPosByLine(Text* text, char* line, s32 column)
             return ptr;
 
         visual++;
-        ptr++;
+        ptr = text_next(ptr);
     }
 
     return ptr;
@@ -549,7 +652,7 @@ s32 getTabColumnWidth(Text* text, s32 column)
 
 void updateColumn(Text* text)
 {
-    text->cursor.column = (s32)(text->cursor.position - getLine(text));
+    text->cursor.column = text_columns(getLine(text), text->cursor.position);
 }
 
 s32 getLinesCount(Text* text)
@@ -605,7 +708,7 @@ void upLine(Text* text)
     size_t prevSize = getLineSize(prevLine);
     size_t size = text->cursor.column;
 
-    text->cursor.position = prevLine + (prevSize > size ? size : prevSize);
+    text->cursor.position = text_pos_by_column(prevLine, (s32)(prevSize > size ? size : prevSize));
 }
 
 void downLine(Text* text)
@@ -614,7 +717,7 @@ void downLine(Text* text)
     size_t nextSize = getLineSize(nextLine);
     size_t size = text->cursor.column;
 
-    text->cursor.position = nextLine + (nextSize > size ? size : nextSize);
+    text->cursor.position = text_pos_by_column(nextLine, (s32)(nextSize > size ? size : nextSize));
 }
 
 void leftColumn(Text* text)
@@ -623,7 +726,7 @@ void leftColumn(Text* text)
 
     if(text->cursor.position > start)
     {
-        text->cursor.position--;
+        text->cursor.position = text_prev(start, text->cursor.position);
         updateColumn(text);
     }
 }
@@ -632,7 +735,7 @@ void rightColumn(Text* text)
 {
     if(*text->cursor.position)
     {
-        text->cursor.position++;
+        text->cursor.position = text_next(text->cursor.position);
         updateColumn(text);
     }
 }
@@ -648,7 +751,7 @@ char* leftPos(Text* text, char* pos, tic_code_predicate pred)
         else
             while(pos > start && !pred(text, *(pos - 1)))
                 pos--;
-        return pos;
+        return text_snap(start, pos);
     }
 
     return text->cursor.position;
@@ -726,7 +829,7 @@ char* rightPos(Text* text, char* pos, tic_code_predicate pred)
                 pos++;
     }
 
-    return pos;
+    return text_snap(text->src, pos);
 }
 
 char* rightWordPos(Text* text)
@@ -900,7 +1003,9 @@ void text_delete_char(Text* text)
         if(structuredDeleteOverride(text, text->cursor.position))
             return;
 
-        deleteCode(text, text->cursor.position, text->cursor.position + 1);
+        if(*text->cursor.position)
+            deleteCode(text, text->cursor.position, text_next(text->cursor.position));
+
         history(text);
         parseSyntaxColor(text);
     }
@@ -910,12 +1015,13 @@ void text_backspace_char(Text* text)
 {
     if(!replaceSelection(text) && text->cursor.position > text->src)
     {
-        char* pos = --text->cursor.position;
+        char* pos = text_prev(text->src, text->cursor.position);
+        text->cursor.position = pos;
 
         if(structuredDeleteOverride(text, pos))
             return;
 
-        deleteCode(text, pos, pos + 1);
+        deleteCode(text, pos, text_next(pos));
         history(text);
         parseSyntaxColor(text);
     }
@@ -935,7 +1041,7 @@ void text_delete_word(Text* text)
             while(pos < end && !isalnum_(text, *pos))
                 pos++;
 
-        deleteCode(text, text->cursor.position, pos);
+        deleteCode(text, text->cursor.position, text_snap(text->src, pos));
 
         history(text);
         parseSyntaxColor(text);
@@ -945,7 +1051,7 @@ void text_delete_word(Text* text)
 void text_backspace_word(Text* text)
 {
     const char* start = text->src;
-    char* pos = text->cursor.position - 1;
+    char* pos = text_prev(start, text->cursor.position);
 
     if(pos > start)
     {
@@ -956,6 +1062,7 @@ void text_backspace_word(Text* text)
             while(pos > start && !isalnum_(text, *(pos - 1)))
                 pos--;
 
+        pos = text_snap(start, pos);
         deleteCode(text, pos, text->cursor.position);
 
         text->cursor.position = pos;

@@ -441,6 +441,122 @@ static void testTrim(void)
     puts("trim ok");
 }
 
+static const char Box[] = "\xE2\x94\x82"; // U+2502, three bytes
+
+static void testUtf8(void)
+{
+    // A code point is one cell: "a│b" is three columns, five bytes.
+    setup("a" "\xE2\x94\x82" "b\n");
+
+    assert(text_columns(Buffer, Buffer + strlen(Buffer)) == 4);
+    assert(text_next(Buffer) == Buffer + 1);
+    assert(text_next(Buffer + 1) == Buffer + 4);
+    assert(text_next(Buffer + 4) == Buffer + 5);
+    assert(text_prev(Buffer, Buffer + 4) == Buffer + 1);
+    assert(text_prev(Buffer, Buffer + 1) == Buffer);
+
+    Text_.cursor.position = Buffer + 1;
+    rightColumn(&Text_);
+    assert(Text_.cursor.position == Buffer + 4);
+    assert(Text_.cursor.column == 2);
+
+    rightColumn(&Text_);
+    assert(Text_.cursor.position == Buffer + 5);
+    assert(Text_.cursor.column == 3);
+
+    leftColumn(&Text_);
+    assert(Text_.cursor.position == Buffer + 4);
+    assert(Text_.cursor.column == 2);
+
+    // A caret inside a sequence snaps to its first byte.
+    assert(text_snap(Buffer, Buffer + 3) == Buffer + 1);
+    assert(text_snap(Buffer, Buffer + 4) == Buffer + 4);
+
+    // Up and down keep the code point column.
+    Text_.cursor.position = Buffer + 4;
+    downLine(&Text_);
+    assert(Text_.cursor.position == Buffer + strlen(Buffer));
+
+    // Backspace removes the whole character, and one undo restores it.
+    Text_.cursor.position = Buffer + 4;
+    text_backspace_char(&Text_);
+    assert(strcmp(Buffer, "ab\n") == 0);
+    assert(Text_.cursor.position == Buffer + 1);
+
+    text_undo(&Text_);
+    assert(strcmp(Buffer, "a" "\xE2\x94\x82" "b\n") == 0);
+
+    // Delete removes the whole character too, the caret staying before it.
+    setup("a" "\xE2\x94\x82" "b\n");
+    Text_.cursor.position = Buffer + 1;
+    text_delete_char(&Text_);
+    assert(strcmp(Buffer, "ab\n") == 0);
+    assert(Text_.cursor.position == Buffer + 1);
+
+    // A selection over a character deletes all of its bytes.
+    setup("a" "\xE2\x94\x82" "b\n");
+    Text_.cursor.position = Buffer + 4;
+    Text_.cursor.selection = Buffer + 1;
+    assert(replaceSelection(&Text_));
+    assert(strcmp(Buffer, "ab\n") == 0);
+    assert(Text_.cursor.position == Buffer + 1);
+
+    // An insert adds the UTF-8 bytes and the ASCII column still counts bytes.
+    setup("ab\n");
+    Text_.cursor.position = Buffer + 1;
+    insertCode(&Text_, Text_.cursor.position, Box);
+    Text_.cursor.position += (s32)strlen(Box);
+    history(&Text_);
+    updateColumn(&Text_);
+
+    assert(strcmp(Buffer, "a" "\xE2\x94\x82" "b\n") == 0);
+    assert(Text_.cursor.column == 2);
+    assert(Text_.cursor.position == Buffer + 4);
+
+    // The per-byte state follows the whole character through an undo.
+    parseSyntaxColor(&Text_);
+    text_undo(&Text_);
+    assert(strcmp(Buffer, "ab\n") == 0);
+
+    // An unknown byte sequence steps one byte: no boundary is invented.
+    setup("\x80" "a");
+    assert(text_next(Buffer) == Buffer + 1);
+    assert(text_prev(Buffer, Buffer + 1) == Buffer);
+    assert(text_snap(Buffer, Buffer + 1) == Buffer + 1);
+    assert(text_columns(Buffer, Buffer + 2) == 2);
+
+    setup("\xC0\x80" "a"); // overlong, not UTF-8
+    assert(text_next(Buffer) == Buffer + 1);
+    assert(text_next(Buffer + 1) == Buffer + 2);
+
+    // A truncated sequence is bytes too.
+    setup("\xE2\x94");
+    assert(text_next(Buffer) == Buffer + 1);
+    assert(text_next(Buffer + 1) == Buffer + 2);
+
+    puts("utf8 ok");
+}
+
+static void testUtf8Syntax(void)
+{
+    // The whole character is a comment, its continuation bytes included.
+    setup("-- " "\xE2\x94\x82" " note\n");
+    parseSyntaxColor(&Text_);
+
+    assert(getState(&Text_, Buffer + 3)->syntax == SyntaxType_COMMENT);
+    assert(getState(&Text_, Buffer + 4)->syntax == SyntaxType_COMMENT);
+    assert(getState(&Text_, Buffer + 5)->syntax == SyntaxType_COMMENT);
+
+    // And a string, where the language delimits one.
+    setup("\"" "\xE2\x94\x82" "\"\n");
+    parseSyntaxColor(&Text_);
+    assert(getState(&Text_, Buffer + 1)->syntax == SyntaxType_STRING);
+    assert(getState(&Text_, Buffer + 2)->syntax == SyntaxType_STRING);
+    assert(getState(&Text_, Buffer + 3)->syntax == SyntaxType_STRING);
+
+    puts("utf8 syntax ok");
+}
+
 int main(void)
 {
     testCap();
@@ -456,6 +572,8 @@ int main(void)
     testDuplicate();
     testLines();
     testTrim();
+    testUtf8();
+    testUtf8Syntax();
 
     return 0;
 }

@@ -614,7 +614,7 @@ void code_vi_tick(Text* text, CodeViHost* host)
             size_t col = text->cursor.column;
             goHome(text);
             viNewLine(text, host);
-            text->cursor.position += col;
+            text->cursor.position = text_pos_by_column(text->cursor.position, (s32)col);
             updateColumn(text);
         }
 

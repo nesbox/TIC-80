@@ -550,6 +550,118 @@ static void setMinimapTheme(void)
     };
 }
 
+static u8 Screen[TIC80_WIDTH * TIC80_HEIGHT];
+
+static void captureScreen(void)
+{
+    for(s32 y = 0; y < TIC80_HEIGHT; y++)
+        for(s32 x = 0; x < TIC80_WIDTH; x++)
+            Screen[y * TIC80_WIDTH + x] = pixelAt(x, y);
+}
+
+static void captureCell(u8* cell, s32 x0, s32 width)
+{
+    for(s32 y = 0; y < TIC_FONT_HEIGHT; y++)
+        for(s32 x = 0; x < width; x++)
+            cell[y * TIC_FONT_WIDTH + x] = pixelAt(x0 + x, y);
+}
+
+static void assertCell(const u8* cell, s32 x0, s32 width, const char* what)
+{
+    for(s32 y = 0; y < TIC_FONT_HEIGHT; y++)
+        for(s32 x = 0; x < width; x++)
+            if(cell[y * TIC_FONT_WIDTH + x] != pixelAt(x0 + x, y))
+            {
+                printf("utf8 cell differs at %i,%i (%s): %i vs %i\n", x, y, what, cell[y * TIC_FONT_WIDTH + x], pixelAt(x0 + x, y));
+                assert(0);
+            }
+}
+
+// A three-byte character draws one glyph in either face, exactly as the font's
+// slot byte does; the caret and the selection cover whole cells.
+static void testUtf8Display(void)
+{
+    static const char Utf8[] = "\xE2\x94\x82" "A\nx\n";
+    static u8 Expected[TIC_FONT_WIDTH * TIC_FONT_HEIGHT];
+
+    for(s32 face = 0; face < 2; face++)
+    {
+        const s32 width = face ? TIC_ALTFONT_WIDTH : TIC_FONT_WIDTH;
+
+        setup(Utf8);
+        setMinimapTheme();
+        View.options.altFont = face;
+
+        // The caret is past the line, so no cursor covers the cell.
+        Code_.text.cursor.position = Tic->cart.code.data + strlen(Utf8);
+        frame();
+
+        captureCell(Expected, 7, width);
+
+        tic_api_cls(Tic, tic_color_dark_grey);
+        tic_api_print(Tic, (char[]){0xB3, 0}, 7, 0, tic_color_white, true, 1, face);
+        assertCell(Expected, 7, width, face ? "alt face" : "regular face");
+
+        // The caret after the box is the line's second cell.
+        setup(Utf8);
+        setMinimapTheme();
+        View.options.altFont = face;
+        Code_.text.cursor.position = Tic->cart.code.data + 3;
+        Code_.cursor.delay = TIC80_FRAMERATE;
+        frame();
+
+        assert(pixelAt(7 + width - 1, 0) == tic_color_red);
+        assert(pixelAt(7 + 2 * width, 0) != tic_color_red);
+
+        // A selection over the character is one cell wide: only that cell and
+        // its border change.
+        captureScreen();
+
+        Code_.text.cursor.selection = Tic->cart.code.data;
+        frame();
+
+        bool changed = false;
+
+        for(s32 y = 0; y < TIC80_HEIGHT; y++)
+            for(s32 x = 0; x < TIC80_WIDTH; x++)
+                if(Screen[y * TIC80_WIDTH + x] != pixelAt(x, y))
+                {
+                    assert(x >= 7 - 1 && x <= 7 + width);
+                    changed = true;
+                }
+
+        assert(changed);
+    }
+
+    // An unknown code point draws '?' in its one cell.
+    setup("A" "\xD0\x91" "B\n");
+    setMinimapTheme();
+    Code_.text.cursor.position = Tic->cart.code.data + strlen(Tic->cart.code.data);
+    frame();
+
+    captureCell(Expected, 7 + TIC_FONT_WIDTH, TIC_FONT_WIDTH);
+
+    tic_api_cls(Tic, tic_color_dark_grey);
+    tic_api_print(Tic, "?", 7 + TIC_FONT_WIDTH, 0, tic_color_white, true, 1, false);
+    assertCell(Expected, 7 + TIC_FONT_WIDTH, TIC_FONT_WIDTH, "unknown as ?");
+
+    // Right and Backspace step the whole character, and one undo restores it.
+    setup("A" "\xD0\x91" "B\n");
+    setMinimapTheme();
+    Code_.text.cursor.position = Tic->cart.code.data + 1;
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Tic->cart.code.data, "AB\n") == 0);
+
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, "A" "\xD0\x91" "B\n") == 0);
+
+    puts("utf8 display ok");
+}
+
 static void buildDrawSource(char* out, size_t size)
 {
     size_t len = 0;
@@ -1337,6 +1449,7 @@ int main(void)
     testAsks();
     testSyntax();
     testJustSwitched();
+    testUtf8Display();
     testMinimapGeometry();
     testMinimapDraw();
     testMinimapMarks();

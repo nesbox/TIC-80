@@ -24,6 +24,7 @@
 #include "find.h"
 #include "minimap.h"
 #include "vi.h"
+#include "fontmap.h"
 #include "studio/ui.h"
 #include "studio/icons.h"
 #include "studio/system.h"
@@ -298,6 +299,21 @@ static inline void drawChar(tic_mem* tic, char symbol, s32 x, s32 y, u8 color, b
     tic_api_print(tic, (char[]){symbol, '\0'}, x, y, color, true, 1, alt);
 }
 
+// The font cell of the character at pos: ASCII as itself, a mapped code point
+// as its slot, an unknown one as '?'. Returns the character's byte length.
+static char codeCell(const char* pos, s32* length)
+{
+    u32 codepoint = 0;
+    *length = tic_font_utf8_next(pos, 4, &codepoint);
+
+    if(codepoint < 0x80)
+        return (char)codepoint;
+
+    const u8 slot = tic_font_slot(codepoint);
+
+    return slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+}
+
 static void drawTab(Code* code, s32 x, s32 y, s32 width, u8 color)
 {
     tic_mem* tic = code->tic;
@@ -420,7 +436,8 @@ static void drawCode(Code* code, bool withCursor)
 
     while(*pointer)
     {
-        char symbol = *pointer;
+        s32 length = 1;
+        char symbol = codeCell(pointer, &length);
         s32 x_offset = getFontWidth(code);
         s32 column = (x - xStart) / getFontWidth(code);
 
@@ -482,8 +499,8 @@ static void drawCode(Code* code, bool withCursor)
         else
             x += x_offset;
 
-        pointer++;
-        syntaxPointer++;
+        pointer += length;
+        syntaxPointer += length;
     }
 
     drawGutter(code);
@@ -544,7 +561,7 @@ static void getCursorPosition(Code* code, s32* x, s32* y)
         else
             column++;
 
-        pointer++;
+        pointer = text_next(pointer);
     }
 
     if(x) *x = column;
@@ -567,7 +584,7 @@ static s32 getVisualCursorColumn(Code* code)
         else
             column++;
 
-        pointer++;
+        pointer = text_next(pointer);
     }
 
     return column;
@@ -689,7 +706,7 @@ static void setCursorPosition(Code* code, s32 cx, s32 cy)
         else
             x++;
 
-        pointer++;
+        pointer = text_next(pointer);
     }
 
     updateCursorPosition(code, pointer);
@@ -1043,20 +1060,25 @@ static void updateSidebarCode(Code* code)
 
 static void drawFilterMatch(Code* code, s32 x, s32 y, const char* orig, s32 size, const char* filter)
 {
-    while(size--)
+    const char* end = orig + size;
+
+    while(orig < end && *orig)
     {
-        bool match = tolower((u8)(*orig)) == tolower((u8)(*filter));
+        s32 length = 1;
+        char symbol = codeCell(orig, &length);
+        bool match = tolower((u8)symbol) == tolower((u8)(*filter));
         u8 color = match ? tic_color_orange : tic_color_white;
 
         if(code->shadowText)
-            drawChar(code->tic, *orig, x + 1, y + 1, tic_color_black, code->altFont);
+            drawChar(code->tic, symbol, x + 1, y + 1, tic_color_black, code->altFont);
 
-        drawChar(code->tic, *orig, x, y, color, code->altFont);
+        drawChar(code->tic, symbol, x, y, color, code->altFont);
         x += getFontWidth(code);
+
         if(match)
             filter++;
 
-        orig++;
+        orig += length;
     }
 }
 

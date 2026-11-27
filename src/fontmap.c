@@ -266,6 +266,57 @@ static s32 decodeUtf8(const u8* text, s32 size, u32* codepoint)
     return length;
 }
 
+s32 tic_font_utf8_next(const char* text, s32 size, u32* codepoint)
+{
+    if((u8)text[0] < 0x80)
+    {
+        *codepoint = (u8)text[0];
+        return 1;
+    }
+
+    u32 cp = 0;
+    const s32 length = decodeUtf8((const u8*)text, size, &cp);
+
+    if(length <= 0)
+    {
+        *codepoint = 0xFFFD;
+        return 1;
+    }
+
+    *codepoint = cp;
+    return length;
+}
+
+s32 tic_font_utf8_encode(u32 codepoint, char* out)
+{
+    if(codepoint < 0x80)
+    {
+        out[0] = (char)codepoint;
+        return 1;
+    }
+
+    if(codepoint < 0x800)
+    {
+        out[0] = (char)(0xC0 | (codepoint >> 6));
+        out[1] = (char)(0x80 | (codepoint & 0x3F));
+        return 2;
+    }
+
+    if(codepoint < 0x10000)
+    {
+        out[0] = (char)(0xE0 | (codepoint >> 12));
+        out[1] = (char)(0x80 | ((codepoint >> 6) & 0x3F));
+        out[2] = (char)(0x80 | (codepoint & 0x3F));
+        return 3;
+    }
+
+    out[0] = (char)(0xF0 | (codepoint >> 18));
+    out[1] = (char)(0x80 | ((codepoint >> 12) & 0x3F));
+    out[2] = (char)(0x80 | ((codepoint >> 6) & 0x3F));
+    out[3] = (char)(0x80 | (codepoint & 0x3F));
+    return 4;
+}
+
 char* tic_font_slots_from_utf8(const char* text)
 {
     if(!text)

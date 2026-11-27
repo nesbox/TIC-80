@@ -125,6 +125,14 @@ char matchingDelim(char current);
 const char* findMatchedDelim(Text* text, const char* current);
 bool isalnum_(Text* text, char c);
 
+// UTF-8: the buffer stays bytes, the positions step code points. An ASCII byte
+// or an invalid sequence is one code point.
+char* text_next(const char* pos);
+char* text_prev(const char* start, const char* pos);
+char* text_snap(const char* start, const char* pos);
+s32 text_columns(const char* start, const char* end);
+char* text_pos_by_column(char* line, s32 column);
+
 // Navigation.
 char* getLineByPos(Text* text, char* pos);
 char* getLine(Text* text);

@@ -157,7 +157,7 @@ static void drawLine(const MinimapView* view, s32 row, const char* start, const 
     s32 selectedFrom = -1;
     s32 selectedTo = -1;
 
-    for(const char* p = start; p < end; p++)
+    for(const char* p = start; p < end;)
     {
         s32 width = *p == '\t' ? getTabColumnWidth(view->text, column) : 1;
 
@@ -195,6 +195,7 @@ static void drawLine(const MinimapView* view, s32 row, const char* start, const 
         }
 
         column += width;
+        p = text_next(p);
     }
 
     if(run >= 0)

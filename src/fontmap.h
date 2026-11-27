@@ -45,3 +45,10 @@ u32 tic_font_codepoint(u8 slot);
 // The slots of a UTF-8 string, one byte each; NULL when nothing changed or
 // allocation failed, so callers fall back to the original bytes.
 char* tic_font_slots_from_utf8(const char* text);
+
+// Decodes the sequence at text (size bytes at most); returns its byte length.
+// ASCII is itself, an invalid sequence is U+FFFD and one byte.
+s32 tic_font_utf8_next(const char* text, s32 size, u32* codepoint);
+
+// Writes the code point as UTF-8; returns the byte count.
+s32 tic_font_utf8_encode(u32 codepoint, char* out);
