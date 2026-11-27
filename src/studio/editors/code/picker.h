@@ -30,8 +30,7 @@
 struct tic_script;
 
 // The character picker: a 16x8 grid of the font's extension slots, 0x7F-0xFE.
-// The editor owns the open flag and reads the keys and the pointer; the module
-// owns the selection, the insertion text and the drawing.
+// The editor reads the keys and the pointer; the module owns selection, text, drawing.
 
 typedef struct
 {

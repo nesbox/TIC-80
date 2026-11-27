@@ -46,6 +46,17 @@ static const tic_script ByteScript =
         .byteEscape = "\\x%02X",
 };
 
+// A language that leaves stdStringStartEnd NULL prints Unicode: the editor's
+// syntax model reads NULL as the default quote pair.
+static const tic_script NullQuoteScript =
+    {
+        .name = "js-like",
+        .singleComment = "//",
+        .stdStringStartEnd = NULL,
+        .unicode = true,
+        .byteEscape = NULL,
+};
+
 static const tic_script RawScript =
     {
         .name = "forth",
@@ -147,6 +158,24 @@ static void testInsertUnicode(void)
     assert(Inserts == 1);
     assert(strcmp(Inserted, "\"\xE2\x86\x90\"") == 0);
     assert(!picker.view.open);
+
+    // A script with no quote set uses the default pair.
+    setup("", &NullQuoteScript);
+
+    picker_open(&picker);
+    picker.index = 0x80 - 0x7F;
+
+    PickerDeps quotes = deps(&NullQuoteScript);
+    assert(strcmp(picker_insert_text(&picker, &quotes, text, sizeof text), "\"\xE2\x86\x90\"") == 0);
+
+    setup("\"\"", &NullQuoteScript);
+    Text_.cursor.position = Buffer + 1;
+
+    picker_open(&picker);
+    picker.index = 0x80 - 0x7F;
+
+    quotes = deps(&NullQuoteScript);
+    assert(strcmp(picker_insert_text(&picker, &quotes, text, sizeof text), "\xE2\x86\x90") == 0);
 
     // Inside a string the character stands alone.
     setup("\"\"", &UnicodeScript);

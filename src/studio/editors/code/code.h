@@ -273,5 +273,6 @@ void codeGoto(Code*);
 void codeBookmarks(Code*);
 void codeOutline(Code*);
 void codePicker(Code*);
+bool codePickerEscape(Code*);
 
 void trimWhitespace(Code*);

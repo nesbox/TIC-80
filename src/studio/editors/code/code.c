@@ -22,10 +22,10 @@
 
 #include "code.h"
 #include "find.h"
+#include "fontmap.h"
 #include "minimap.h"
 #include "picker.h"
 #include "vi.h"
-#include "fontmap.h"
 #include "studio/ui.h"
 #include "studio/icons.h"
 #include "studio/system.h"
@@ -1177,8 +1177,20 @@ void codeOutline(Code* code)
 
 void codePicker(Code* code)
 {
+    if(!isIdle(code) || code->mode != TEXT_EDIT_MODE)
+        return;
+
     picker_open(&code->picker);
-    setCodeMode(code, TEXT_EDIT_MODE);
+}
+
+// ESC closes the picker before the studio's own escape sends the key on.
+bool codePickerEscape(Code* code)
+{
+    if(!code->picker.view.open)
+        return false;
+
+    code->picker.view.open = false;
+    return true;
 }
 
 // moves a cursor end past an edit of delta chars at at, so that it stays with
@@ -1266,27 +1278,29 @@ static void pickerInsert(void* host, const char* text)
     Code* code = host;
     char* pos = code->text.cursor.position;
     char* sel = code->text.cursor.selection;
+    const bool selected = sel && sel != pos;
+    const s32 size = (s32)strlen(text);
+    const size_t base = strlen(code->text.src) -
+                        (selected ? (size_t)(MAX(sel, pos) - MIN(sel, pos)) : 0);
 
-    if(sel && sel != pos)
+    if(size <= 0 || base + (size_t)size > (size_t)MAX_CODE)
+        return;
+
+    if(selected)
     {
         char* start = MIN(sel, pos);
-        char* end = MAX(sel, pos);
 
-        deleteCode(&code->text, start, end);
+        deleteCode(&code->text, start, MAX(sel, pos));
         code->text.cursor.selection = NULL;
         pos = start;
     }
 
-    const s32 size = (s32)strlen(text);
+    insertCodeSize(&code->text, pos, text, size);
+    code->text.cursor.position = pos + size;
 
-    if(size && strlen(code->text.src) + (size_t)size <= (size_t)MAX_CODE)
-    {
-        insertCodeSize(&code->text, pos, text, size);
-        code->text.cursor.position = pos + size;
-        history(&code->text);
-        parseSyntaxColor(&code->text);
-    }
-
+    history(&code->text);
+    parseSyntaxColor(&code->text);
+    updateColumn(&code->text);
     updateEditor(code);
 }
 
@@ -1321,6 +1335,9 @@ static void processPicker(Code* code)
     for(s32 i = 0; i < COUNT_OF(Keys); i++)
         if(keyPressed(code, Keys[i]) && picker_key(&code->picker, &deps, Keys[i]))
             break;
+
+    if(!code->picker.view.open)
+        return;
 
     if(!code->view->frame.pointerOwned)
     {
@@ -1964,7 +1981,11 @@ static void textFindTick(Code* code)
     {
         if(*code->popup.text)
         {
-            code->popup.text[strlen(code->popup.text) - 1] = '\0';
+            // The text may have come from a selection: delete a whole character.
+            char* end = code->popup.text + strlen(code->popup.text);
+            char* start = text_prev(code->popup.text, end);
+
+            *start = '\0';
             updateFindCode(code, strstr(code->text.src, code->popup.text));
         }
     }

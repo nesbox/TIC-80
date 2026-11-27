@@ -48,6 +48,7 @@ static const tic_script Script =
         .name = "test",
         .singleComment = "--",
         .stdStringStartEnd = "\"",
+        .unicode = true,
         .lang_isalnum = isAlnum,
 };
 
@@ -317,6 +318,23 @@ static void testUtf8Clipboard(void)
 
     assert(Clipboard && strcmp(Clipboard, expected) == 0);
 
+    // A paste cut at the cap keeps whole characters: a three-byte one with
+    // one byte of room leaves the text alone rather than half a sequence.
+    Code_.text.cursor.selection = NULL;
+    memset(Tic->cart.code.data, 'a', MAX_CODE - 1);
+    Tic->cart.code.data[MAX_CODE - 1] = '\0';
+    Code_.text.cursor.position = Tic->cart.code.data + MAX_CODE - 1;
+
+    free(Clipboard);
+    Clipboard = strdup("\xE2\x94\x82" "z");
+
+    View.frame.clipboard = TIC_CLIPBOARD_PASTE;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    assert(strlen(Tic->cart.code.data) == (size_t)MAX_CODE - 1);
+    assert(Tic->cart.code.data[MAX_CODE - 1] == '\0');
+
     puts("utf8 clipboard ok");
 }
 
@@ -334,6 +352,22 @@ static void testFind(void)
     idleFrames(STUDIO_ANIM_TIME + 2);
     keyFrame(tic_key_return);
     assert(Code_.mode == TEXT_EDIT_MODE);
+
+    // A selected character seeds the find text whole, and Backspace removes
+    // the whole character, not one byte of it.
+    setup("\xE2\x94\x82" "ab\n");
+    Code_.text.cursor.selection = Tic->cart.code.data;
+    Code_.text.cursor.position = Tic->cart.code.data + 3;
+
+    codeFind(&Code_);
+    idleFrames(STUDIO_ANIM_TIME + 2);
+
+    assert(strcmp(Code_.popup.text, "\xE2\x94\x82") == 0);
+
+    keyFrame(tic_key_backspace);
+    assert(Code_.popup.text[0] == '\0');
+
+    keyFrame(tic_key_return);
 
     puts("find ok");
 }
@@ -614,7 +648,7 @@ static void testPicker(void)
 
     // The panel is drawn over the editor from the next frame on.
     idleFrames(1);
-    assert(pixelAt(32, 2) == tic_color_white);
+    assert(pixelAt(32, STUDIO_BAR_HEIGHT + 1) == tic_color_white);
 
     // Typing and the editor's own keys do nothing behind the picker.
     typeFrame('Z');
@@ -633,12 +667,12 @@ static void testPicker(void)
 
     assert(!Code_.picker.view.open);
 
-    const char inserted[] = {'"', (char)0x80, '"', 'x', '\n', '\0'};
+    const char inserted[] = {'"', (char)0xE2, (char)0x86, (char)0x90, '"', 'x', '\n', '\0'};
     assert(strcmp(Tic->cart.code.data, inserted) == 0);
-    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 5);
 
     // The panel is gone and the code is drawn again.
-    assert(pixelAt(32, 2) != tic_color_white);
+    assert(pixelAt(32, STUDIO_BAR_HEIGHT + 1) != tic_color_white);
 
     // One undo takes the whole insertion back.
     modFrame(tic_key_ctrl, tic_key_z);
@@ -664,7 +698,9 @@ static void testPicker(void)
     clickFrame(cell.x + 2, cell.y + 2);
 
     assert(!Code_.picker.view.open);
-    assert(Tic->cart.code.data[0] == '"' && Tic->cart.code.data[1] == (char)0x81);
+    assert(Tic->cart.code.data[0] == '"' && Tic->cart.code.data[1] == (char)0xE2 &&
+           Tic->cart.code.data[2] == (char)0x86 && Tic->cart.code.data[3] == (char)0x91 &&
+           Tic->cart.code.data[4] == '"');
 
     puts("picker ok");
 }

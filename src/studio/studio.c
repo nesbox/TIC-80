@@ -1393,6 +1393,9 @@ static void studioEscape(Studio* studio)
         return;
 
 #if defined(BUILD_EDITORS)
+    if(studio->mode == TIC_CODE_MODE && codePickerEscape(studio->code))
+        return;
+
     if(studio->mode == TIC_CODE_MODE && studio->code->mode != TEXT_EDIT_MODE)
     {
         studio->code->escape(studio->code);

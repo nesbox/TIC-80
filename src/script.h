@@ -76,9 +76,8 @@ struct tic_script
     // the binding cannot place it. NULL when the language cannot.
     s32 (*errorLine)(tic_mem* memory, const char* text);
 
-    // The picker: whether print maps Unicode code points, and the printf-style
-    // byte escape of a language whose strings are bytes; NULL inserts the raw
-    // byte, as Forth does.
+    // The picker: whether print maps Unicode code points, and the byte escape
+    // of a byte language; NULL inserts the raw byte, as Forth does.
     bool unicode;
     const char* byteEscape;
 };

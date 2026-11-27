@@ -21,22 +21,23 @@
 // SOFTWARE.
 
 #include "picker.h"
-#include "script.h"
 #include "fontmap.h"
+#include "script.h"
+#include "studio/layout.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define PICKER_CELL_WIDTH  10
 #define PICKER_CELL_HEIGHT 9
-#define PICKER_GRID_X      ((TIC80_WIDTH - PICKER_COLS * PICKER_CELL_WIDTH) / 2)
-#define PICKER_GRID_Y      16
-#define PICKER_TITLE_Y     5
-#define PICKER_INFO_Y      (PICKER_GRID_Y + (PICKER_SLOTS / PICKER_COLS) * PICKER_CELL_HEIGHT + 3)
-#define PICKER_PANEL_X     (PICKER_GRID_X - 8)
-#define PICKER_PANEL_Y     2
 #define PICKER_PANEL_W     (PICKER_COLS * PICKER_CELL_WIDTH + 16)
-#define PICKER_PANEL_H     (PICKER_INFO_Y + 20)
+#define PICKER_PANEL_X     ((TIC80_WIDTH - PICKER_PANEL_W) / 2)
+#define PICKER_PANEL_Y     (STUDIO_BAR_HEIGHT + 1)
+#define PICKER_TITLE_Y     (PICKER_PANEL_Y + 3)
+#define PICKER_GRID_X      ((TIC80_WIDTH - PICKER_COLS * PICKER_CELL_WIDTH) / 2)
+#define PICKER_GRID_Y      (PICKER_PANEL_Y + 14)
+#define PICKER_INFO_Y      (PICKER_GRID_Y + (PICKER_SLOTS / PICKER_COLS) * PICKER_CELL_HEIGHT + 3)
+#define PICKER_PANEL_H     (PICKER_INFO_Y + 20 - PICKER_PANEL_Y)
 
 static u8 pickerSlot(const Picker* picker)
 {
@@ -145,7 +146,10 @@ const char* picker_insert_text(const Picker* picker, const PickerDeps* deps, cha
 
     const bool inString = deps->text->state &&
                           getState(deps->text, deps->text->cursor.position)->syntax == SyntaxType_STRING;
-    const char quote = script && script->stdStringStartEnd ? script->stdStringStartEnd[0] : 0;
+    // NULL in the syntax model means the default quote pair, not no strings.
+    const char quote = script && script->stdStringStartEnd
+                           ? script->stdStringStartEnd[0]
+                           : (script && (script->unicode || script->byteEscape) ? '"' : 0);
 
     if(inString || !quote)
         snprintf(buffer, size, "%s", body);
