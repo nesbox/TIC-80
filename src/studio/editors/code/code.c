@@ -23,6 +23,7 @@
 #include "code.h"
 #include "find.h"
 #include "minimap.h"
+#include "picker.h"
 #include "vi.h"
 #include "fontmap.h"
 #include "studio/ui.h"
@@ -895,6 +896,9 @@ static void copyFromClipboard(Code* code, bool killSelection)
                     if(codeSize + size > MAX_CODE)
                     {
                         size = MAX_CODE - codeSize;
+
+                        // The cut keeps a whole character, not half its bytes.
+                        size = (size_t)(text_snap(clipboard, clipboard + size) - clipboard);
                         clipboard[size] = '\0';
                     }
                 }
@@ -1171,6 +1175,12 @@ void codeOutline(Code* code)
     setCodeMode(code, TEXT_OUTLINE_MODE);
 }
 
+void codePicker(Code* code)
+{
+    picker_open(&code->picker);
+    setCodeMode(code, TEXT_EDIT_MODE);
+}
+
 // moves a cursor end past an edit of delta chars at at, so that it stays with
 // its text: an insert pushes later ends on, a delete pulls the ends inside it
 // back to its start
@@ -1247,6 +1257,80 @@ static bool clipboardHasNewline()
         tic_sys_clipboard_free(clipboard);
     }
     return found;
+}
+
+// The picker's insertion: the text replaces the selection, and one undo brings
+// the text before it back.
+static void pickerInsert(void* host, const char* text)
+{
+    Code* code = host;
+    char* pos = code->text.cursor.position;
+    char* sel = code->text.cursor.selection;
+
+    if(sel && sel != pos)
+    {
+        char* start = MIN(sel, pos);
+        char* end = MAX(sel, pos);
+
+        deleteCode(&code->text, start, end);
+        code->text.cursor.selection = NULL;
+        pos = start;
+    }
+
+    const s32 size = (s32)strlen(text);
+
+    if(size && strlen(code->text.src) + (size_t)size <= (size_t)MAX_CODE)
+    {
+        insertCodeSize(&code->text, pos, text, size);
+        code->text.cursor.position = pos + size;
+        history(&code->text);
+        parseSyntaxColor(&code->text);
+    }
+
+    updateEditor(code);
+}
+
+static PickerDeps pickerDeps(Code* code)
+{
+    return (PickerDeps){
+        .host = code,
+        .text = &code->text,
+        .script = code->view->options.script,
+        .insert = pickerInsert,
+    };
+}
+
+// While the picker is open it owns the keys and the pointer; the editor's own
+// editing stays closed.
+static void processPicker(Code* code)
+{
+    PickerDeps deps = pickerDeps(code);
+    // clang-format off
+    static const tic_key Keys[] =
+        {
+            tic_key_left,
+            tic_key_right,
+            tic_key_up,
+            tic_key_down,
+            tic_key_tab,
+            tic_key_return,
+            tic_key_escape,
+        };
+    // clang-format on
+
+    for(s32 i = 0; i < COUNT_OF(Keys); i++)
+        if(keyPressed(code, Keys[i]) && picker_key(&code->picker, &deps, Keys[i]))
+            break;
+
+    if(!code->view->frame.pointerOwned)
+    {
+        const tic_point mouse = tic_api_mouse(code->tic);
+
+        picker_hover(&code->picker, &deps, mouse.x, mouse.y);
+
+        if(code->deps.mouse[tic_mouse_left].click)
+            picker_click(&code->picker, &deps, mouse.x, mouse.y);
+    }
 }
 
 static void updateGotoCode(Code* code);
@@ -1361,6 +1445,13 @@ static void processKeyboard(Code* code)
     tic_mem* tic = code->tic;
 
     const bool emacsMode = code->view->options.emacs;
+
+    // The picker's door is the same in every keybinding: ALT+C.
+    if(!code->view->frame.captured && keyPressed(code, tic_key_c) && tic_api_key(tic, tic_key_alt))
+    {
+        codePicker(code);
+        return;
+    }
 
     if(code->view->options.vi)
     {
@@ -1752,6 +1843,26 @@ static void processMouse(Code* code)
 
 static void textEditTick(Code* code)
 {
+    if(code->picker.view.open)
+    {
+        processPicker(code);
+
+        tic_api_cls(code->tic, code->view->theme.BG);
+
+        drawCode(code, false);
+        drawStatus(code);
+
+        if(code->picker.view.open)
+        {
+            PickerDeps deps = pickerDeps(code);
+
+            picker_draw(&code->picker, &deps, code->tic, code->view->theme.BG,
+                        code->view->theme.FG, code->view->theme.select, tic_color_grey);
+        }
+
+        return;
+    }
+
     tic_mem* tic = code->tic;
 
     // process scroll
@@ -2545,6 +2656,8 @@ void initCode(Code* code, const CodeDeps* deps)
     code->anim.minimapMovie = &code->anim.idle;
     code->anim.gutterMovie = &code->anim.idle;
     code->anim.statusbarMovie = &code->anim.idle;
+
+    picker_init(&code->picker);
 
     text_init(&code->text, src->data, (TextOptions){0}, textHistoryEnabled, code);
 

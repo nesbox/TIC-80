@@ -358,6 +358,7 @@ if(BUILD_TESTS)
         ${CMAKE_SOURCE_DIR}/tests/code_editor.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/code.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/minimap.c
+        ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/find.c
         ${CMAKE_SOURCE_DIR}/src/studio/editors/code/vi.c
@@ -371,6 +372,18 @@ if(BUILD_TESTS)
     target_include_directories(code-editor-test PRIVATE ${CMAKE_BINARY_DIR})
     target_link_libraries(code-editor-test PRIVATE tic80core)
     tic80_add_test(code-editor-test)
+
+    # The character picker links with the text model alone: its grid, keys,
+    # pointer and insertion text are driven with no editor and no studio.
+    add_executable(picker-test
+        ${CMAKE_SOURCE_DIR}/tests/picker.c
+        ${CMAKE_SOURCE_DIR}/src/studio/editors/code/picker.c
+        ${CMAKE_SOURCE_DIR}/src/studio/editors/code/text.c
+        ${CMAKE_SOURCE_DIR}/src/ext/history.c
+    )
+
+    target_link_libraries(picker-test PRIVATE tic80core)
+    tic80_add_test(picker-test)
 
     # The map editor and its world view link without the studio: the two
     # editors, the animation, the keyboard, the mouse, the ui, the clipboard

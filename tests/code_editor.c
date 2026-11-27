@@ -272,6 +272,54 @@ static void testClipboard(void)
     puts("clipboard ok");
 }
 
+// The editor pastes and copies UTF-8 bytes as they are: the console's table
+// arrives as characters, and a copy hands the same bytes outside.
+static void testUtf8Clipboard(void)
+{
+    static const char Table[] = "\xE2\x95\x94\xE2\x95\x90\xE2\x95\x97\n"
+                                "\xE2\x95\x91 \xE2\x94\x82\n"
+                                "\xE2\x95\x9A\xE2\x95\x90\xE2\x95\x9D\n";
+
+    setup("x\n");
+
+    Clipboard = strdup(Table);
+
+    View.frame.clipboard = TIC_CLIPBOARD_PASTE;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    char expected[128];
+    snprintf(expected, sizeof expected, "%s%s", Table, "x\n");
+    assert(strcmp(Tic->cart.code.data, expected) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + strlen(Table));
+
+    // The caret steps whole characters: one cell per code point.
+    Code_.text.cursor.position = Tic->cart.code.data;
+    updateColumn(&Code_.text);
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+    assert(Code_.text.cursor.column == 1);
+
+    idleFrames(1);
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 6);
+    assert(Code_.text.cursor.column == 2);
+
+    // Selecting all and copying hands the same UTF-8 outside.
+    Code_.text.cursor.selection = Tic->cart.code.data;
+    Code_.text.cursor.position = Tic->cart.code.data + strlen(expected);
+
+    View.frame.clipboard = TIC_CLIPBOARD_COPY;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    assert(Clipboard && strcmp(Clipboard, expected) == 0);
+
+    puts("utf8 clipboard ok");
+}
+
 static void testFind(void)
 {
     setup("abc\nbcd\n");
@@ -548,6 +596,77 @@ static void setMinimapTheme(void)
         .select = tic_color_light_blue,
         .cursor = tic_color_red,
     };
+}
+
+// ALT+C opens the picker; it owns the keys and the pointer, inserts through
+// the text model as one undo, and Escape leaves the text alone.
+static void testPicker(void)
+{
+    setup("x\n");
+    setMinimapTheme();
+    View.options.altFont = false;
+    frame();
+
+    Code_.text.cursor.position = Tic->cart.code.data;
+
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+
+    // The panel is drawn over the editor from the next frame on.
+    idleFrames(1);
+    assert(pixelAt(32, 2) == tic_color_white);
+
+    // Typing and the editor's own keys do nothing behind the picker.
+    typeFrame('Z');
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    // The face switches with Tab.
+    assert(!Code_.picker.view.face);
+    keyFrame(tic_key_tab);
+    assert(Code_.picker.view.face);
+
+    // One cell right is slot 0x80; Enter inserts it, quoted, and closes.
+    idleFrames(1);
+    keyFrame(tic_key_right);
+    idleFrames(1);
+    keyFrame(tic_key_return);
+
+    assert(!Code_.picker.view.open);
+
+    const char inserted[] = {'"', (char)0x80, '"', 'x', '\n', '\0'};
+    assert(strcmp(Tic->cart.code.data, inserted) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+
+    // The panel is gone and the code is drawn again.
+    assert(pixelAt(32, 2) != tic_color_white);
+
+    // One undo takes the whole insertion back.
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    // Escape closes without changing the text.
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+
+    idleFrames(1);
+    keyFrame(tic_key_escape);
+    assert(!Code_.picker.view.open);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    // A click on a cell inserts it too.
+    modFrame(tic_key_alt, tic_key_c);
+    tic_rect cell;
+    picker_cell_rect(2, &cell);
+
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + cell.x + 2;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + cell.y + 2;
+    clickFrame(cell.x + 2, cell.y + 2);
+
+    assert(!Code_.picker.view.open);
+    assert(Tic->cart.code.data[0] == '"' && Tic->cart.code.data[1] == (char)0x81);
+
+    puts("picker ok");
 }
 
 static u8 Screen[TIC80_WIDTH * TIC80_HEIGHT];
@@ -1441,11 +1560,13 @@ int main(void)
 
     testTyping();
     testClipboard();
+    testUtf8Clipboard();
     testFind();
     testGoto();
     testBookmarks();
     testGutterMouse();
     testPopupDismiss();
+    testPicker();
     testAsks();
     testSyntax();
     testJustSwitched();
