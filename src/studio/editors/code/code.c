@@ -317,6 +317,11 @@ static char codeCell(const char* pos, s32* length)
     u32 codepoint = 0;
     *length = tic_font_utf8_next(pos, 4, &codepoint);
 
+    // The control cells now hold collection glyphs; a control character draws
+    // a blank, and the tab's blanks come from drawTab.
+    if(codepoint < 0x20 || codepoint == 0x7F)
+        return ' ';
+
     if(codepoint < 0x80)
         return (char)codepoint;
 

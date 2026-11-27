@@ -865,9 +865,18 @@ static void askCart(Console* console, const char* name, bool clear, void (*onAns
     console->onAnswer = onAnswer;
 }
 
+// The console's cells are glyph slots; print takes the character a slot draws.
 static inline void drawChar(tic_mem* tic, char symbol, s32 x, s32 y, u8 color, bool alt)
 {
-    tic_api_print(tic, (char[]){symbol, '\0'}, x, y, color, true, 1, alt);
+    char text[8] = {0};
+    const u32 codepoint = tic_font_codepoint((u8)symbol);
+
+    if(codepoint)
+        tic_font_utf8_encode(codepoint, text);
+    else
+        text[0] = '?';
+
+    tic_api_print(tic, text, x, y, color, true, 1, alt);
 }
 
 static void drawCursor(Console* console)
@@ -881,6 +890,10 @@ static void drawCursor(Console* console)
     pos.y *= STUDIO_TEXT_HEIGHT;
 
     u8 symbol = console->input.text[console->input.pos];
+
+    // The end of the input is no cell; slot 0 of the collection is a line.
+    if(!symbol)
+        symbol = ' ';
 
     bool inverse = console->cursor.delay || console->tickCounter % CONSOLE_CURSOR_BLINK_PERIOD < CONSOLE_CURSOR_BLINK_PERIOD / 2;
 
@@ -4583,7 +4596,7 @@ static void printSymbol(u8 symbol)
 {
     if(symbol == '\n')
         putchar('\n');
-    else if(symbol < 0x20)
+    else
     {
         const u32 codepoint = tic_font_codepoint(symbol);
 
@@ -4594,8 +4607,6 @@ static void printSymbol(u8 symbol)
             fwrite(utf8, 1, size, stdout);
         }
     }
-    else
-        putchar(symbol);
 }
 #endif
 
