@@ -709,6 +709,7 @@ void startLine(Text* text)
             break;
         --text->cursor.position;
     }
+    text->cursor.position = text_snap(start, text->cursor.position);
     updateColumn(text);
 }
 

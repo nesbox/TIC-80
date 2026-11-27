@@ -501,7 +501,7 @@ static void testUtf8(void)
     assert(strcmp(Buffer, "ab\n") == 0);
     assert(Text_.cursor.position == Buffer + 1);
 
-    // An insert adds the UTF-8 bytes and the ASCII column still counts bytes.
+    // An insert adds the UTF-8 bytes; the column counts one cell.
     setup("ab\n");
     Text_.cursor.position = Buffer + 1;
     insertCode(&Text_, Text_.cursor.position, Box);
@@ -517,6 +517,13 @@ static void testUtf8(void)
     parseSyntaxColor(&Text_);
     text_undo(&Text_);
     assert(strcmp(Buffer, "ab\n") == 0);
+
+    // A line start snaps out of a multi-byte first character.
+    setup("\xE2\x94\x82" "a\n");
+    Text_.cursor.position = Buffer + 4;
+    startLine(&Text_);
+    assert(Text_.cursor.position == Buffer);
+    assert(Text_.cursor.column == 0);
 
     // An unknown byte sequence steps one byte: no boundary is invented.
     setup("\x80" "a");
