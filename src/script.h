@@ -75,6 +75,12 @@ struct tic_script
     // The 1-based line in the cart's code an error text points at, or 0 when
     // the binding cannot place it. NULL when the language cannot.
     s32 (*errorLine)(tic_mem* memory, const char* text);
+
+    // The picker: whether print maps Unicode code points, and the printf-style
+    // byte escape of a language whose strings are bytes; NULL inserts the raw
+    // byte, as Forth does.
+    bool unicode;
+    const char* byteEscape;
 };
 
 struct LangRuntimeVersion

@@ -1792,6 +1792,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Python) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "pythonmark.tic"},
+        .unicode = true,
+        .byteEscape = NULL,
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

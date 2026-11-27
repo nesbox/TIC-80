@@ -14,6 +14,53 @@ extern const tic_script EXPORT_SCRIPT(Lua);
 
 static const tic_script* Script = &EXPORT_SCRIPT(Lua);
 
+static void onError(void* data, const char* message)
+{
+    (void)data;
+    (void)message;
+}
+
+static u64 screenHash(tic_mem* tic)
+{
+    const u8* screen = tic->ram->vram.screen.data;
+    u64 hash = 14695981039346656037ull;
+
+    for(s32 i = 0; i < TIC80_WIDTH * TIC80_HEIGHT / 2; i++)
+    {
+        hash ^= screen[i];
+        hash *= 1099511628211ull;
+    }
+
+    return hash;
+}
+
+// The picker's Lua form: the escape prints the slot's glyph, as a raw byte
+// does. The code is the one ALT+C writes into a string.
+static void testByteEscape(tic_mem* tic)
+{
+    static tic_tick_data data = {.error = onError};
+    tic_core* core = (tic_core*)tic;
+
+    core->data = &data;
+    core->currentScript = Script;
+
+    assert(Script->init(tic, "function TIC() print(\"\\xB3\", 0, 0, 15, true) end"));
+
+    tic_api_cls(tic, 0);
+    Script->boot(tic);
+    Script->tick(tic);
+
+    const u64 escaped = screenHash(tic);
+
+    tic_api_cls(tic, 0);
+    tic_api_print(tic, "\xB3", 0, 0, 15, true, 1, false);
+
+    assert(screenHash(tic) == escaped);
+    assert(!Script->unicode && Script->byteEscape && strcmp(Script->byteEscape, "\\x%02X") == 0);
+
+    puts("lua byte escape ok");
+}
+
 static void setCode(tic_mem* tic, const char* code)
 {
     snprintf(tic->cart.code.data, sizeof(tic->cart.code.data), "%s", code);
@@ -69,6 +116,8 @@ int main(void)
     // luaO_chunkid cuts a long first line at 45 bytes and appends "...".
     setCode(tic, "-- title:  a very long cart title that goes on and on and on forever\nfunction TIC() end\n");
     assert(Script->errorLine(tic, "[string \"-- title:  a very long cart title that goes o...\"]:5: boom") == 5);
+
+    testByteEscape(tic);
 
     tic_core_close(tic);
     puts("Lua runtime tests passed");

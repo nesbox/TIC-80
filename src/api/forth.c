@@ -976,6 +976,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Forth) =
 
         .demo = {DemoRom, sizeof DemoRom, "forthdemo.tic"},
         .mark = {MarkRom, sizeof MarkRom, "forthmark.tic"},
+        .unicode = false,
+        .byteEscape = NULL,
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

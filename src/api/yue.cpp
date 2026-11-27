@@ -232,7 +232,9 @@ extern "C" TIC_EXPORT const tic_script EXPORT_SCRIPT(Yue) = {
      sizeof MarkRom,
      "yuemark.tic"},
     nullptr, // demos
-    nullptr  // errorLine
+    nullptr, // errorLine
+    false,   // unicode
+    "\\x%02X" // byteEscape
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

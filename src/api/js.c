@@ -1855,6 +1855,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
             {DemoFontMap, sizeof DemoFontMap, "fontmap.tic"},
             {0},
         },
+        .unicode = true,
+        .byteEscape = NULL,
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

@@ -1614,6 +1614,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Gravity) =
 
         .demo = {DemoRom, sizeof DemoRom, "gravitydemo.tic"},
         .mark = {MarkRom, sizeof MarkRom, "gravitymark.tic"},
+        .unicode = false,
+        .byteEscape = "\\x%02X",
 };
 
 // endregion

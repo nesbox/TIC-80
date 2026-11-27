@@ -234,6 +234,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Fennel) =
         .useStructuredEdition = true,
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
+        .unicode = false,
+        .byteEscape = "\\x%02X",
 };
 
 #if !defined(TIC_RUNTIME_STATIC)

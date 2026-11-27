@@ -1701,6 +1701,8 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Janet) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "janetmark.tic"},
+        .unicode = false,
+        .byteEscape = "\\x%02X",
 };
 
 #if !defined(TIC_RUNTIME_STATIC)
