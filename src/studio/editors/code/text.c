@@ -60,25 +60,46 @@ static inline bool iscloseparen_(Text* text, char c)
     return c == ')' || c == '}' || c == ']';
 }
 
-// The byte length of the UTF-8 sequence at pos; 1 for ASCII, an invalid lead
-// or a truncated sequence.
+// The byte length of the UTF-8 sequence at pos; 1 for ASCII, an invalid lead,
+// a truncated sequence, an overlong, a surrogate or a value past U+10FFFF.
 static s32 sequenceLength(const char* pos)
 {
     const u8 lead = (u8)*pos;
     s32 length;
+    u32 min;
+    u32 cp;
 
     if(lead >= 0xC2 && lead <= 0xDF)
+    {
         length = 2;
+        min = 0x80;
+        cp = lead & 0x1F;
+    }
     else if(lead >= 0xE0 && lead <= 0xEF)
+    {
         length = 3;
+        min = 0x800;
+        cp = lead & 0x0F;
+    }
     else if(lead >= 0xF0 && lead <= 0xF4)
+    {
         length = 4;
+        min = 0x10000;
+        cp = lead & 0x07;
+    }
     else
         return 1;
 
     for(s32 i = 1; i < length; i++)
+    {
         if(!pos[i] || ((u8)pos[i] & 0xC0) != 0x80)
             return 1;
+
+        cp = (cp << 6) | ((u8)pos[i] & 0x3F);
+    }
+
+    if(cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+        return 1;
 
     return length;
 }

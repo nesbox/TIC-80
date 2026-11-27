@@ -534,6 +534,21 @@ static void testUtf8(void)
     assert(text_next(Buffer) == Buffer + 1);
     assert(text_next(Buffer + 1) == Buffer + 2);
 
+    // So are overlongs, surrogates and values past U+10FFFF.
+    setup("\xE0\x80\x80");
+    assert(text_next(Buffer) == Buffer + 1);
+    setup("\xED\xA0\x80");
+    assert(text_next(Buffer) == Buffer + 1);
+    setup("\xF0\x8F\xBF\xBF");
+    assert(text_next(Buffer) == Buffer + 1);
+    setup("\xF4\x90\x80\x80");
+    assert(text_next(Buffer) == Buffer + 1);
+
+    // The last valid code point is one character.
+    setup("\xF4\x8F\xBF\xBF");
+    assert(text_next(Buffer) == Buffer + 4);
+    assert(text_columns(Buffer, Buffer + 4) == 1);
+
     puts("utf8 ok");
 }
 
