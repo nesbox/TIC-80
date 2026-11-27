@@ -25,8 +25,9 @@ const Codes = [
 
 function TIC() {
     cls(0)
-    print("JS AND PYTHON PRINT UNICODE, OTHERS BYTES", 4, 4, 6)
-    print("SLOT REGULAR ALT", 4, 11, 13, true, 1, true)
+    print("JS/PYTHON PRINT UNICODE, OTHERS BYTES", 4, 4, 6)
+    print("ALT+C: CHAR OR BYTE ESCAPE", 4, 11, 13, true, 1, true)
+    print("SLOT REG ALT", 150, 11, 13, true, 1, true)
 
     // Each cell: the slot in hex, then the character in both faces.
     let n = 0
