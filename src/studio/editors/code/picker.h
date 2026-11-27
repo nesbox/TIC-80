@@ -23,20 +23,15 @@
 #pragma once
 
 #include "api.h"
-#include "text.h"
 
 #include <stdbool.h>
 
-struct tic_script;
-
 // The character picker: the 160 collection glyphs in a 20x8 grid, both faces.
-// The editor reads the keys and the pointer; the module owns selection, text, drawing.
+// The editor reads the keys and the pointer; the module owns selection, insertion, drawing.
 
 typedef struct
 {
     void* host;
-    Text* text;
-    const struct tic_script* script;
     void (*insert)(void* host, const char* text);
 
 } PickerDeps;
@@ -68,10 +63,8 @@ bool picker_key(Picker*, const PickerDeps*, tic_key key);
 void picker_hover(Picker*, const PickerDeps*, s32 x, s32 y);
 bool picker_click(Picker*, const PickerDeps*, s32 x, s32 y);
 
-// The text the selected glyph would insert now. Inside a string the character
-// stands alone; otherwise the language's primary quotes wrap it.
-const char* picker_insert_text(const Picker*, const PickerDeps*, char* buffer, s32 size);
-const char* picker_slot_hex(const Picker*, char* buffer);
+// The character the selected cell inserts.
+const char* picker_insert_text(const Picker*, char* buffer, s32 size);
 const char* picker_category(u8 cell);
 
 // The alt face has no glyph for the cell.
@@ -80,4 +73,4 @@ bool picker_slot_empty(tic_mem* tic, u8 cell);
 // The cell a collection index is drawn in, for the pointer.
 void picker_cell_rect(s32 index, tic_rect* rect);
 
-void picker_draw(const Picker*, const PickerDeps*, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim);
+void picker_draw(const Picker*, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim);

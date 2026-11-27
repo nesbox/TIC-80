@@ -1328,8 +1328,6 @@ static PickerDeps pickerDeps(Code* code)
 {
     return (PickerDeps){
         .host = code,
-        .text = &code->text,
-        .script = code->view->options.script,
         .insert = pickerInsert,
     };
 }
@@ -1897,12 +1895,8 @@ static void textEditTick(Code* code)
         drawStatus(code);
 
         if(code->picker.view.open)
-        {
-            PickerDeps deps = pickerDeps(code);
-
-            picker_draw(&code->picker, &deps, code->tic, code->view->theme.BG,
+            picker_draw(&code->picker, code->tic, code->view->theme.BG,
                         code->view->theme.FG, code->view->theme.select, tic_color_grey);
-        }
 
         return;
     }

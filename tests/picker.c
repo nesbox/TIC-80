@@ -6,7 +6,6 @@
  */
 #include "studio/editors/code/picker.h"
 #include "fontmap.h"
-#include "script.h"
 #include "core/core.h"
 #include "tools.h"
 
@@ -15,8 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char Buffer[TIC_CODE_SIZE];
-static Text Text_;
 static tic_mem* Tic;
 
 static char Inserted[64];
@@ -29,47 +26,16 @@ static void insert(void* host, const char* text)
     Inserts++;
 }
 
-static const tic_script JsScript =
-    {
-        .name = "js",
-        .singleComment = "//",
-        .stdStringStartEnd = "\"",
-};
-
-static const tic_script LuaScript =
-    {
-        .name = "lua",
-        .singleComment = "--",
-        .stdStringStartEnd = "'",
-};
-
-// A language that leaves stdStringStartEnd NULL reads as the default quote pair.
-static const tic_script NullQuoteScript =
-    {
-        .name = "js-like",
-        .singleComment = "//",
-        .stdStringStartEnd = NULL,
-};
-
-static void setup(const char* initial, const tic_script* script)
+static void reset(void)
 {
-    text_free(&Text_);
-    memset(Buffer, 0, sizeof Buffer);
-    strncpy(Buffer, initial, MAX_CODE);
-
-    text_init(&Text_, Buffer, (TextOptions){.script = script, .tabSize = 4}, NULL, NULL);
-    parseSyntaxColor(&Text_);
-
     Inserts = 0;
     Inserted[0] = '\0';
 }
 
-static PickerDeps deps(const tic_script* script)
+static PickerDeps deps(void)
 {
     return (PickerDeps){
         .host = NULL,
-        .text = &Text_,
-        .script = script,
         .insert = insert,
     };
 }
@@ -92,7 +58,7 @@ static void testNavigation(void)
     picker_open(&picker);
     assert(picker.view.open && picker.index == 0);
 
-    PickerDeps js = deps(&JsScript);
+    PickerDeps js = deps();
 
     assert(picker_key(&picker, &js, tic_key_right));
     assert(picker.index == 1);
@@ -134,7 +100,7 @@ static void testNavigation(void)
 
 static void testInsert(void)
 {
-    setup("", &JsScript);
+    reset();
 
     Picker picker;
     picker_init(&picker);
@@ -143,66 +109,28 @@ static void testInsert(void)
     // The left arrow, in list order.
     picker.index = indexOf(0x2190);
 
-    PickerDeps js = deps(&JsScript);
+    PickerDeps js = deps();
     char text[32];
 
-    assert(strcmp(picker_insert_text(&picker, &js, text, sizeof text), "\"\xE2\x86\x90\"") == 0);
+    assert(strcmp(picker_insert_text(&picker, text, sizeof text), "\xE2\x86\x90") == 0);
 
     assert(picker_key(&picker, &js, tic_key_return));
     assert(Inserts == 1);
-    assert(strcmp(Inserted, "\"\xE2\x86\x90\"") == 0);
+    assert(strcmp(Inserted, "\xE2\x86\x90") == 0);
     assert(!picker.view.open);
-
-    // A script with no quote set uses the default pair.
-    setup("", &NullQuoteScript);
-
-    picker_open(&picker);
-    picker.index = indexOf(0x2190);
-
-    PickerDeps quotes = deps(&NullQuoteScript);
-    assert(strcmp(picker_insert_text(&picker, &quotes, text, sizeof text), "\"\xE2\x86\x90\"") == 0);
-
-    // A Lua string outside: the language's own quotes, still the character.
-    setup("", &LuaScript);
-
-    picker_open(&picker);
-    picker.index = indexOf(0x2190);
-
-    PickerDeps lua = deps(&LuaScript);
-    assert(strcmp(picker_insert_text(&picker, &lua, text, sizeof text), "'\xE2\x86\x90'") == 0);
-
-    // Inside a string the character stands alone.
-    setup("''", &LuaScript);
-    Text_.cursor.position = Buffer + 1;
-
-    picker_open(&picker);
-    picker.index = indexOf(0x2190);
-
-    lua = deps(&LuaScript);
-    assert(strcmp(picker_insert_text(&picker, &lua, text, sizeof text), "\xE2\x86\x90") == 0);
-
-    // Inside a double-quoted string too.
-    setup("\"\"", &JsScript);
-    Text_.cursor.position = Buffer + 1;
-
-    picker_open(&picker);
-    picker.index = indexOf(0x2190);
-
-    js = deps(&JsScript);
-    assert(strcmp(picker_insert_text(&picker, &js, text, sizeof text), "\xE2\x86\x90") == 0);
 
     puts("character insert ok");
 }
 
 static void testEscape(void)
 {
-    setup("", &JsScript);
+    reset();
 
     Picker picker;
     picker_init(&picker);
     picker_open(&picker);
 
-    PickerDeps js = deps(&JsScript);
+    PickerDeps js = deps();
 
     assert(picker_key(&picker, &js, tic_key_escape));
     assert(!picker.view.open);
@@ -213,13 +141,13 @@ static void testEscape(void)
 
 static void testMouse(void)
 {
-    setup("", &JsScript);
+    reset();
 
     Picker picker;
     picker_init(&picker);
     picker_open(&picker);
 
-    PickerDeps js = deps(&JsScript);
+    PickerDeps js = deps();
     tic_rect rect;
 
     picker_cell_rect(5, &rect);
@@ -230,7 +158,7 @@ static void testMouse(void)
     picker_cell_rect(indexOf(0x2502), &rect);
     assert(picker_click(&picker, &js, rect.x + 2, rect.y + 2));
     assert(Inserts == 1 && !picker.view.open);
-    assert(strcmp(Inserted, "\"\xE2\x94\x82\"") == 0);
+    assert(strcmp(Inserted, "\xE2\x94\x82") == 0);
 
     // A click outside closes without inserting.
     picker_open(&picker);
@@ -246,16 +174,15 @@ static void testEmptyAltCells(void)
     assert(!picker_slot_empty(Tic, tic_font_slot(0x2500))); // the alt draws the light line
     assert(picker_slot_empty(Tic, tic_font_slot(0x1F9EA)));  // no alt glyph for the potion
 
-    setup("", &JsScript);
+    reset();
 
     Picker picker;
     picker_init(&picker);
     picker_open(&picker);
     picker.view.face = true;
 
-    PickerDeps js = deps(&JsScript);
     tic_api_cls(Tic, tic_color_black);
-    picker_draw(&picker, &js, Tic, tic_color_black, tic_color_white, tic_color_red, tic_color_green);
+    picker_draw(&picker, Tic, tic_color_black, tic_color_white, tic_color_red, tic_color_green);
 
     // The empty cell carries the dimmed dot in the middle of its alt cell.
     tic_rect rect;
@@ -272,9 +199,6 @@ static void testLabels(void)
     Picker picker;
     picker_init(&picker);
     picker.index = indexOf(0x2190);
-
-    char hex[8];
-    assert(strcmp(picker_slot_hex(&picker, hex), "U+2190") == 0);
 
     assert(strcmp(picker_category(tic_font_slot(0x2190)), "ARROWS") == 0);
     assert(strcmp(picker_category(tic_font_slot(0x2502)), "BOX DRAWING") == 0);
@@ -298,7 +222,6 @@ int main(void)
     testEmptyAltCells();
     testLabels();
 
-    text_free(&Text_);
     tic_core_close(Tic);
 
     return 0;

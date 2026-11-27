@@ -22,7 +22,6 @@
 
 #include "picker.h"
 #include "fontmap.h"
-#include "script.h"
 #include "studio/layout.h"
 
 #include <stdio.h>
@@ -37,7 +36,7 @@
 #define PICKER_GRID_X      ((TIC80_WIDTH - PICKER_COLS * PICKER_CELL_WIDTH) / 2)
 #define PICKER_GRID_Y      (PICKER_PANEL_Y + 14)
 #define PICKER_INFO_Y      (PICKER_GRID_Y + (PICKER_SLOTS / PICKER_COLS) * PICKER_CELL_HEIGHT + 3)
-#define PICKER_PANEL_H     (PICKER_INFO_Y + 20 - PICKER_PANEL_Y)
+#define PICKER_PANEL_H     (PICKER_INFO_Y + 9 - PICKER_PANEL_Y)
 
 static u8 pickerSlot(const Picker* picker)
 {
@@ -91,33 +90,15 @@ const char* picker_category(u8 cell)
     return "MATH";
 }
 
-const char* picker_slot_hex(const Picker* picker, char* buffer)
+const char* picker_insert_text(const Picker* picker, char* buffer, s32 size)
 {
     const u32 codepoint = tic_font_codepoint(pickerSlot(picker));
-    snprintf(buffer, 8, "U+%04X", codepoint);
-    return buffer;
-}
-
-const char* picker_insert_text(const Picker* picker, const PickerDeps* deps, char* buffer, s32 size)
-{
-    const u32 codepoint = tic_font_codepoint(pickerSlot(picker));
-    const struct tic_script* script = deps->script;
-    char body[8] = {0};
+    memset(buffer, 0, size);
 
     if(codepoint)
-        tic_font_utf8_encode(codepoint, body);
-    else
-        body[0] = '?';
-
-    const bool inString = deps->text->state &&
-                          getState(deps->text, deps->text->cursor.position)->syntax == SyntaxType_STRING;
-    // NULL in the syntax model means the default quote pair, not no strings.
-    const char quote = script && script->stdStringStartEnd ? script->stdStringStartEnd[0] : '"';
-
-    if(inString)
-        snprintf(buffer, size, "%s", body);
-    else
-        snprintf(buffer, size, "%c%s%c", quote, body, quote);
+        tic_font_utf8_encode(codepoint, buffer);
+    else if(size)
+        buffer[0] = '?';
 
     return buffer;
 }
@@ -126,7 +107,7 @@ static void insertSelected(Picker* picker, const PickerDeps* deps)
 {
     char text[32];
 
-    picker_insert_text(picker, deps, text, sizeof text);
+    picker_insert_text(picker, text, sizeof text);
 
     if(deps->insert)
         deps->insert(deps->host, text);
@@ -245,27 +226,16 @@ static void drawCell(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select
     tic_api_print(tic, text, glyphX, y, color, true, 1, picker->view.face);
 }
 
-void picker_draw(const Picker* picker, const PickerDeps* deps, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim)
+void picker_draw(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim)
 {
-    char buffer[32];
-
     tic_api_rect(tic, PICKER_PANEL_X, PICKER_PANEL_Y, PICKER_PANEL_W, PICKER_PANEL_H, bg);
     tic_api_rectb(tic, PICKER_PANEL_X, PICKER_PANEL_Y, PICKER_PANEL_W, PICKER_PANEL_H, fg);
 
-    tic_api_print(tic, picker->view.face ? "CHARACTERS: ALT" : "CHARACTERS", PICKER_PANEL_X + 4,
+    tic_api_print(tic, picker->view.face ? "CHARS: ALT" : "CHARS", PICKER_PANEL_X + 4,
                   PICKER_TITLE_Y, fg, true, 1, true);
 
     for(s32 index = 0; index < PICKER_SLOTS; index++)
         drawCell(picker, tic, bg, fg, select, dim, index);
 
-    picker_slot_hex(picker, buffer);
-    const u8 slot = pickerSlot(picker);
-    char header[32];
-    snprintf(header, sizeof header, "%s %s", buffer, picker_category(slot));
-    tic_api_print(tic, header, PICKER_PANEL_X + 4, PICKER_INFO_Y, fg, true, 1, true);
-
-    picker_insert_text(picker, deps, buffer, sizeof buffer);
-    char info[32];
-    snprintf(info, sizeof info, "INSERTS %s", buffer);
-    tic_api_print(tic, info, PICKER_PANEL_X + 4, PICKER_INFO_Y + 9, fg, true, 1, true);
+    tic_api_print(tic, picker_category(pickerSlot(picker)), PICKER_PANEL_X + 4, PICKER_INFO_Y, fg, true, 1, true);
 }

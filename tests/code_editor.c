@@ -684,7 +684,7 @@ static void testPicker(void)
     keyFrame(tic_key_tab);
     assert(Code_.picker.view.face);
 
-    // One cell right is the light vertical; Enter inserts it, quoted, and closes.
+    // One cell right is the light vertical; Enter inserts it and closes.
     idleFrames(1);
     keyFrame(tic_key_right);
     idleFrames(1);
@@ -692,9 +692,9 @@ static void testPicker(void)
 
     assert(!Code_.picker.view.open);
 
-    const char inserted[] = {'"', (char)0xE2, (char)0x94, (char)0x82, '"', 'x', '\n', '\0'};
+    const char inserted[] = {(char)0xE2, (char)0x94, (char)0x82, 'x', '\n', '\0'};
     assert(strcmp(Tic->cart.code.data, inserted) == 0);
-    assert(Code_.text.cursor.position == Tic->cart.code.data + 5);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
 
     // The panel is gone and the code is drawn again.
     assert(pixelAt(32, STUDIO_BAR_HEIGHT + 1) != tic_color_white);
@@ -723,9 +723,8 @@ static void testPicker(void)
     clickFrame(cell.x + 2, cell.y + 2);
 
     assert(!Code_.picker.view.open);
-    assert(Tic->cart.code.data[0] == '"' && Tic->cart.code.data[1] == (char)0xE2 &&
-           Tic->cart.code.data[2] == (char)0x94 && Tic->cart.code.data[3] == (char)0x8C &&
-           Tic->cart.code.data[4] == '"');
+    assert(Tic->cart.code.data[0] == (char)0xE2 && Tic->cart.code.data[1] == (char)0x94 &&
+           Tic->cart.code.data[2] == (char)0x8C);
 
     puts("picker ok");
 }
