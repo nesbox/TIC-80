@@ -39,6 +39,7 @@
 #include "retro_endianness.h"
 #include "runtime_versions.h"
 #include "script.h"
+#include "fontmap.h"
 
 #if defined(TIC80_PRO)
 #include "studio/project.h"
@@ -216,6 +217,11 @@ static const struct HotkeysRowCodeEditor
         {"CTRL+TAB", "Indent line."},
         {"CTRL+SHIFT+TAB", "Unindent line."},
         {"CTRL+/", "Comment/Uncomment line."},
+        {"ALT+C", "Open the character picker."},
+        {
+            "UTF-8",
+            "The editor shows one glyph per character. A byte language prints the source bytes, so insert glyphs with ALT+C: it writes the character for JS/Python and the byte escape for the others.",
+        },
         {"RIGHT CLICK", "Drag."},
         {"SCROLL WHEEL", "Vertical scrolling."},
         {"SHIFT+SCROLL WHEEL", "Horizontal scrolling."},
@@ -574,6 +580,24 @@ static bool iswrap(char sym)
     return isspace((u8)sym);
 }
 
+// The glyph slot of a code point: ASCII stays itself, a mapped character its
+// slot, an unknown one '?'. Returns the character's byte length.
+static s32 consoleCell(const char* text, char* symbol)
+{
+    u32 codepoint = 0;
+    const s32 length = tic_font_utf8_next(text, 4, &codepoint);
+
+    if(codepoint < 0x80)
+        *symbol = (char)codepoint;
+    else
+    {
+        const u8 slot = tic_font_slot(codepoint);
+        *symbol = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+    }
+
+    return length;
+}
+
 static void consolePrintOffset(Console* console, const char* text, u8 color, s32 wrapLineOffset)
 {
 #ifndef BAREMETALPI
@@ -587,9 +611,10 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
     bool inRun = false;
     bool longRun = false;
 
-    for(const char* ptr = text; *ptr; ptr++)
+    for(const char* ptr = text; *ptr;)
     {
-        char symbol = *ptr;
+        char symbol = 0;
+        const s32 length = consoleCell(ptr, &symbol);
 
         scrollConsole(console);
 
@@ -609,8 +634,17 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     const char* cur = ptr;
                     s32 run = 0;
 
-                    while(*cur && !iswrap(*cur++))
+                    while(*cur)
+                    {
+                        char cell = 0;
+                        const s32 cellLength = consoleCell(cur, &cell);
+
+                        if(iswrap(cell))
+                            break;
+
                         run++;
+                        cur += cellLength;
+                    }
 
                     longRun = run >= CONSOLE_BUFFER_WIDTH;
                     inRun = true;
@@ -621,8 +655,17 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     const char* cur = ptr;
                     s32 len = CONSOLE_BUFFER_WIDTH;
 
-                    while(*cur && !iswrap(*cur++))
+                    while(*cur && len > 0)
+                    {
+                        char cell = 0;
+                        const s32 cellLength = consoleCell(cur, &cell);
+
+                        if(iswrap(cell))
+                            break;
+
                         len--;
+                        cur += cellLength;
+                    }
 
                     if(len > 0 && len <= console->cursor.pos.x)
                     {
@@ -652,6 +695,8 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                 console->cursor.pos.x = wrapLineOffset;
             }
         }
+
+        ptr += length;
     }
 
     console->input.text = console->text + cursorOffset(console);
@@ -5059,7 +5104,8 @@ static char* getSelectionText(Console* console)
     s32 size = (s32)(end - start);
     if(size)
     {
-        size += size / CONSOLE_BUFFER_WIDTH + 1;
+        // A cell is at most four UTF-8 bytes, and each row brings a newline.
+        size = size * 4 + size / CONSOLE_BUFFER_WIDTH + 1;
         char* clipboard = malloc(size);
         memset(clipboard, 0, size);
         char* dst = clipboard;
@@ -5072,7 +5118,21 @@ static char* getSelectionText(Console* console)
                 *dst++ = '\n';
 
             if(*ptr)
-                *dst++ = *ptr;
+            {
+                const u8 cell = (u8)*ptr;
+
+                if(cell < 0x7F)
+                    *dst++ = (char)cell;
+                else
+                {
+                    const u32 codepoint = tic_font_codepoint(cell);
+
+                    if(codepoint)
+                        dst += tic_font_utf8_encode(codepoint, dst);
+                    else
+                        *dst++ = '?';
+                }
+            }
         }
 
         return clipboard;
@@ -5124,15 +5184,11 @@ static void copyFromClipboard(Console* console)
 
         if(clipboard)
         {
-            char* text = strdup(clipboard);
-
-            char* dst = text;
-            for(const char* src = clipboard; *src; src++)
-                if(isprint((u8)(*src)))
-                    *dst++ = *src;
-
-            insertInputText(console, text);
-            free(text);
+            // UTF-8 maps to the slot grid at the boundary; bytes the decoder
+            // keeps as they are (ASCII, invalid) go in as cells too.
+            char* slots = tic_font_slots_from_utf8(clipboard);
+            insertInputText(console, slots ? slots : clipboard);
+            free(slots);
 
             tic_sys_clipboard_free(clipboard);
         }

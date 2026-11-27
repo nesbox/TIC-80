@@ -148,6 +148,24 @@ static void testConversion(void)
     expectSlots("\xEF\xB8\x8E", "", 0);
 }
 
+// The byte-level decoder and encoder the editor, console and picker share.
+static void testDecode(void)
+{
+    char out[8];
+    u32 codepoint = 0;
+
+    assert(tic_font_utf8_next("A", 1, &codepoint) == 1 && codepoint == 'A');
+    assert(tic_font_utf8_next("\xE2\x94\x82", 4, &codepoint) == 3 && codepoint == 0x2502);
+    assert(tic_font_utf8_next("\xF0\x9F\x94\x91", 4, &codepoint) == 4 && codepoint == 0x1F511);
+    assert(tic_font_utf8_next("\x80", 1, &codepoint) == 1 && codepoint == 0xFFFD);
+    assert(tic_font_utf8_next("\xE2\x94", 2, &codepoint) == 1 && codepoint == 0xFFFD);
+
+    assert(tic_font_utf8_encode('A', out) == 1 && out[0] == 'A');
+    assert(tic_font_utf8_encode(0x00B3, out) == 2 && memcmp(out, "\xC2\xB3", 2) == 0);
+    assert(tic_font_utf8_encode(0x2502, out) == 3 && memcmp(out, "\xE2\x94\x82", 3) == 0);
+    assert(tic_font_utf8_encode(0x1F511, out) == 4 && memcmp(out, "\xF0\x9F\x94\x91", 4) == 0);
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -158,6 +176,9 @@ int main(void)
 
     testConversion();
     puts("fontmap conversion ok");
+
+    testDecode();
+    puts("fontmap decode ok");
 
     tic_core_close(tic);
     puts("fontmap ok");
