@@ -25,36 +25,50 @@ static void expectUnchanged(const char* text)
 
 static void testTable(tic_mem* tic)
 {
-    s32 mapped = 0;
+    s32 count = 0;
+    const tic_font_symbol* symbols = tic_font_symbols(&count);
 
-    // Every extension slot answers, and all but the duplicate map back to it.
-    for(s32 slot = 0x7F; slot < 0xFF; slot++)
+    assert(symbols);
+    assert(count == 127);
+
+    // The forward table is sorted, unique and inside the extension.
+    bool used[TIC_FONT_CHARS] = {0};
+
+    for(s32 i = 0; i < count; i++)
     {
-        const u32 codepoint = tic_font_codepoint((u8)slot);
-        assert(codepoint);
+        const u32 codepoint = symbols[i].codepoint;
+        const u8 slot = symbols[i].slot;
 
-        const u8 forward = tic_font_slot(codepoint);
-        assert(forward == (slot == 0x9E ? 0xFE : slot));
+        assert(slot >= 0x7F && slot < TIC_FONT_SLOT_NONE);
+        assert(!used[slot]);
+        used[slot] = true;
 
-        if(slot != 0x9E)
-            mapped++;
+        if(i)
+            assert(symbols[i - 1].codepoint < codepoint);
+
+        // Both lookups answer for the entry.
+        assert(tic_font_slot(codepoint) == slot);
+        assert(tic_font_codepoint(slot) == codepoint);
 
         // A forward slot has ink in the regular face.
         const u8* glyph = &tic->ram->font.data[slot * BITS_IN_BYTE];
         bool ink = false;
 
-        for(s32 i = 0; i < BITS_IN_BYTE; i++)
-            ink = ink || glyph[i];
+        for(s32 row = 0; row < BITS_IN_BYTE; row++)
+            ink = ink || glyph[row];
 
         assert(ink);
     }
 
-    assert(mapped == 127);
+    // Every extension slot but the duplicate square has one entry.
+    for(s32 slot = 0x7F; slot < TIC_FONT_SLOT_NONE; slot++)
+        assert(used[slot] == (slot != 0x9E));
 
     // The duplicate square and the reserved cell.
     assert(tic_font_slot(0x25A0) == 0xFE);
     assert(tic_font_codepoint(0x9E) == 0x25A0);
     assert(tic_font_codepoint(0xFF) == 0);
+    assert(tic_font_slot(0xFF) == TIC_FONT_SLOT_NONE);
 
     // ASCII slots are their own code point.
     assert(tic_font_codepoint('A') == 'A');
@@ -66,6 +80,8 @@ static void testTable(tic_mem* tic)
     assert(tic_font_slot(0x2588) == 0xDB);
     assert(tic_font_slot(0x00B0) == 0xF8);
     assert(tic_font_slot(0x2190) == 0x80);
+    assert(tic_font_slot(0x2605) == 0x98);
+    assert(tic_font_slot(0x2606) == 0x99);
     assert(tic_font_slot(0x2665) == 0x90);
     assert(tic_font_slot(0x2596) == 0xA0);
     assert(tic_font_slot(0x1F511) == 0xAA);
@@ -96,9 +112,10 @@ static void testConversion(void)
     expectSlots("\xC3\xA9", "?", 1);
     expectSlots("\xE2\x82\xAC", "?", 1);
 
-    // A 4-byte icon, with and without its variation selector.
+    // A 4-byte icon, with and without its variation selectors.
     expectSlots("\xF0\x9F\x94\x91", "\xAA", 1);
     expectSlots("\xF0\x9F\x94\x91\xEF\xB8\x8F", "\xAA", 1);
+    expectSlots("\xF0\x9F\x94\x91\xEF\xB8\x8E", "\xAA", 1);
     expectSlots("\xF0\x9F\x9B\xA1\xEF\xB8\x8F", "\xAF", 1);
 
     // ASCII around mapped characters.
@@ -124,9 +141,11 @@ static void testConversion(void)
     static const char Mixed[] = {(char)0xC2, (char)0xE2, (char)0x94, (char)0x82, 0};
     static const char Mapped[] = {(char)0xC2, (char)0xB3, 0};
     expectSlots(Mixed, Mapped, 2);
+    expectSlots("\xE2\x94\x82\xC2", "\xB3\xC2", 2);
 
     // A lone selector is dropped.
     expectSlots("\xEF\xB8\x8F", "", 0);
+    expectSlots("\xEF\xB8\x8E", "", 0);
 }
 
 int main(void)

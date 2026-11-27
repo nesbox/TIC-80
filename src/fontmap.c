@@ -21,18 +21,13 @@
 // SOFTWARE.
 
 #include "fontmap.h"
+#include "tic_assert.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct
-{
-    u32 codepoint;
-    u8 slot;
-} FontSymbol;
-
 // Sorted by code point: the duplicate square of slot 0x9E has no forward entry.
-static const FontSymbol FontMap[] =
+static const tic_font_symbol FontMap[] =
     {
         {0x00B0, 0xF8},
         {0x00B1, 0xF1},
@@ -163,6 +158,8 @@ static const FontSymbol FontMap[] =
         {0x1FA99, 0xAB},
 };
 
+static_assert(COUNT_OF(FontMap) == 127, "font map entries");
+
 // Slot 0x7F at index 0; 0x9E answers the canonical square of CP437's 0xFE.
 static const u32 SlotCodes[] =
     {
@@ -182,6 +179,12 @@ static const u32 SlotCodes[] =
         0x03C4, 0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5,
         0x2229, 0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7,
         0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0};
+
+const tic_font_symbol* tic_font_symbols(s32* count)
+{
+    *count = COUNT_OF(FontMap);
+    return FontMap;
+}
 
 u8 tic_font_slot(u32 codepoint)
 {

@@ -658,6 +658,7 @@ enum
         "font(text x y chromakey char_width char_height fixed=false scale=1 alt=false) -> width",                       \
                                                                                                                         \
         "Print string with font defined in foreground sprites.\n"                                                       \
+        "JS and Python map the font's Unicode characters; other languages pass bytes.\n"                                \
         "To simply print to the screen, check out `print()`.\n"                                                         \
         "To print to the console, check out `trace()`.",                                                                \
         9,                                                                                                              \

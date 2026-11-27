@@ -27,11 +27,21 @@
 // 0xFF is the font's width/height cell, never a glyph slot.
 #define TIC_FONT_SLOT_NONE 0xFF
 
+typedef struct
+{
+    u32 codepoint;
+    u8 slot;
+} tic_font_symbol;
+
+// The forward table in code point order: 127 entries, slot 0xFF absent.
+const tic_font_symbol* tic_font_symbols(s32* count);
+
 // The extension slot of a code point, or TIC_FONT_SLOT_NONE.
 u8 tic_font_slot(u32 codepoint);
 
 // The code point a slot draws; ASCII is its own code point and 0xFF is 0.
 u32 tic_font_codepoint(u8 slot);
 
-// The slots of a UTF-8 string, one byte each; NULL when nothing changed.
+// The slots of a UTF-8 string, one byte each; NULL when nothing changed or
+// allocation failed, so callers fall back to the original bytes.
 char* tic_font_slots_from_utf8(const char* text);
