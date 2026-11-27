@@ -1809,6 +1809,11 @@ static const u8 MarkRom[] =
 #include "../build/assets/jsmark.tic.dat"
 };
 
+static const u8 DemoFontMap[] =
+    {
+#include "../build/assets/fontmap.tic.dat"
+};
+
 TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
     {
         .id = 12,
@@ -1846,6 +1851,11 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Js) =
 
         .demo = {DemoRom, sizeof DemoRom, NULL},
         .mark = {MarkRom, sizeof MarkRom, "jsmark.tic"},
+
+        .demos = (struct tic_demo[]){
+            {DemoFontMap, sizeof DemoFontMap, "fontmap.tic"},
+            {0},
+        },
 };
 
 #if !defined(TIC_RUNTIME_STATIC)
