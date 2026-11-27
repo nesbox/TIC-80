@@ -1,6 +1,5 @@
 #include "core/core.h"
 #include "fontmap.h"
-#include "tools.h"
 
 #include <assert.h>
 #include <stdio.h>

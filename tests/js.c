@@ -43,7 +43,7 @@ static u8 pixel(tic_mem* tic, s32 x, s32 y)
 static u64 screenHash(tic_mem* tic)
 {
     const u8* screen = tic->ram->vram.screen.data;
-    u64 hash = 1469598103934665603ull;
+    u64 hash = 14695981039346656037ull;
 
     for(s32 i = 0; i < TIC80_WIDTH * TIC80_HEIGHT / 2; i++)
     {
@@ -155,12 +155,22 @@ int main(void)
     assert(screenHash(tic) == keyFrame);
 
     tic_api_cls(tic, 0);
-    Script->eval(tic, "print('\\u{1F6E1}\\uFE0F', 0, 0, 15, true);");
+    Script->eval(tic, "print('\\u{1F511}\\uFE0F', 0, 0, 15, true);");
+    assert(ErrorCount == 0);
+    assert(screenHash(tic) == keyFrame);
+
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u{1F6E1}', 0, 0, 15, true);");
     assert(ErrorCount == 0);
     u64 shieldFrame = screenHash(tic);
 
     tic_api_cls(tic, 0);
     tic_api_print(tic, "\xAF", 0, 0, 15, true, 1, false);
+    assert(screenHash(tic) == shieldFrame);
+
+    tic_api_cls(tic, 0);
+    Script->eval(tic, "print('\\u{1F6E1}\\uFE0F', 0, 0, 15, true);");
+    assert(ErrorCount == 0);
     assert(screenHash(tic) == shieldFrame);
 
     // Widths: a trimmed glyph, fixed scale, and font's fixed cell.

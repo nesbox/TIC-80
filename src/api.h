@@ -189,7 +189,8 @@ enum
         "Bytes 0x7F-0xFE print the extended glyphs: 0xB0-0xFE follow CP437's positions "                                \
         "(shades, box drawing, blocks, Greek and math), 0x7F-0xAF are arrows, shapes and icons, and 0xFF stays "        \
         "reserved. The core takes one byte a glyph; JS and Python map the font's Unicode characters to those "          \
-        "bytes, and every other language passes bytes. Draw box and block glyphs with fixed=true so they join.\n"       \
+        "bytes (a character the font lacks draws `?`), and every other language passes bytes. Draw box and block "      \
+        "glyphs with fixed=true so they join.\n"                                                                        \
         "\nTips:\n"                                                                                                     \
         "- To use a custom rastered font, check out `font()`.\n"                                                        \
         "- To print to the console, check out `trace()`.",                                                              \

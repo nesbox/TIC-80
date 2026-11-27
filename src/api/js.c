@@ -23,7 +23,6 @@
 #include "core/core.h"
 
 #include "fontmap.h"
-#include "tools.h"
 
 #include <ctype.h>
 #include <stdio.h>

@@ -102,16 +102,28 @@ static void testConversion(void)
     expectSlots("\xF0\x9F\x9B\xA1\xEF\xB8\x8F", "\xAF", 1);
 
     // ASCII around mapped characters.
-    expectSlots("A\xE2\x94\x82" "B", "A\xB3" "B", 3);
+    static const char Text[] = {'A', (char)0xE2, (char)0x94, (char)0x82, 'B', 0};
+    static const char Slots[] = {'A', (char)0xB3, 'B', 0};
+    expectSlots(Text, Slots, 3);
 
     // Invalid UTF-8 keeps its bytes; so does text that mixes it with mapped.
     expectUnchanged("\xC2");
-    expectUnchanged("\xC2" "A");
+    static const char LoneLead[] = {(char)0xC2, 'A', 0};
+    expectUnchanged(LoneLead);
     expectUnchanged("\x80");
     expectUnchanged("\xE2\x94");
     expectUnchanged("\xC0\xB3");
     expectUnchanged("\xED\xA0\x80");
-    expectSlots("\xC2" "\xE2\x94\x82", "\xC2\xB3", 2);
+    expectUnchanged("\xE0\x80\x80");
+    expectUnchanged("\xE0\x9F\xBF");
+    expectUnchanged("\xF0\x8F\xBF\xBF");
+    expectUnchanged("\xF4\x90\x80\x80");
+    expectUnchanged("\xF5\x80\x80\x80");
+    expectUnchanged("\xF0\x9F\x94");
+    expectSlots("\xF4\x8F\xBF\xBF", "?", 1);
+    static const char Mixed[] = {(char)0xC2, (char)0xE2, (char)0x94, (char)0x82, 0};
+    static const char Mapped[] = {(char)0xC2, (char)0xB3, 0};
+    expectSlots(Mixed, Mapped, 2);
 
     // A lone selector is dropped.
     expectSlots("\xEF\xB8\x8F", "", 0);
