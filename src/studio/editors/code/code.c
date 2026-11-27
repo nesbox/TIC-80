@@ -1205,11 +1205,15 @@ void codePicker(Code* code)
 // ESC closes the picker before the studio's own escape sends the key on.
 bool codePickerEscape(Code* code)
 {
-    if(!code->picker.view.open)
+    if(!picker_active(&code->picker))
         return false;
 
-    code->picker.view.open = false;
-    keyboard_flush_text();
+    if(code->picker.view.open)
+    {
+        picker_close(&code->picker);
+        keyboard_flush_text();
+    }
+
     return true;
 }
 
@@ -1365,14 +1369,14 @@ static void processPicker(Code* code)
     {
         const tic_point mouse = tic_api_mouse(code->tic);
 
-        picker_hover(&code->picker, &deps, mouse.x, mouse.y);
+        picker_hover(&code->picker, mouse.x, mouse.y);
 
         if(code->deps.mouse[tic_mouse_left].click)
             picker_click(&code->picker, &deps, mouse.x, mouse.y);
-    }
 
-    if(!code->picker.view.open)
-        keyboard_flush_text();
+        if(!code->picker.view.open)
+            keyboard_flush_text();
+    }
 }
 
 static void updateGotoCode(Code* code);
@@ -1885,18 +1889,28 @@ static void processMouse(Code* code)
 
 static void textEditTick(Code* code)
 {
-    if(code->picker.view.open)
+    if(picker_active(&code->picker))
     {
-        processPicker(code);
+        picker_tick(&code->picker);
+
+        const tic_point mouse = tic_api_mouse(code->tic);
+        ui_cursor(code->tic, picker_contains(&code->picker, mouse.x, mouse.y)
+                                  ? tic_cursor_hand
+                                  : tic_cursor_arrow);
+
+        if(code->picker.view.open)
+            processPicker(code);
+        else
+            keyboard_flush_text();
 
         tic_api_cls(code->tic, code->view->theme.BG);
 
         drawCode(code, false);
         drawStatus(code);
 
-        if(code->picker.view.open)
+        if(picker_active(&code->picker))
             picker_draw(&code->picker, code->tic, code->view->theme.BG,
-                        code->view->theme.FG, code->view->theme.select, tic_color_grey);
+                        code->view->theme.FG, code->view->theme.select);
 
         return;
     }

@@ -24,107 +24,128 @@
 #include "fontmap.h"
 #include "studio/layout.h"
 
-#include <stdio.h>
 #include <string.h>
 
-#define PICKER_CELL_WIDTH  10
-#define PICKER_CELL_HEIGHT 9
-#define PICKER_PANEL_W     (PICKER_COLS * PICKER_CELL_WIDTH + 16)
-#define PICKER_PANEL_X     ((TIC80_WIDTH - PICKER_PANEL_W) / 2)
-#define PICKER_PANEL_Y     (STUDIO_BAR_HEIGHT + 1)
-#define PICKER_TITLE_Y     (PICKER_PANEL_Y + 3)
-#define PICKER_GRID_X      ((TIC80_WIDTH - PICKER_COLS * PICKER_CELL_WIDTH) / 2)
-#define PICKER_GRID_Y      (PICKER_PANEL_Y + 14)
-#define PICKER_INFO_Y      (PICKER_GRID_Y + (PICKER_SLOTS / PICKER_COLS) * PICKER_CELL_HEIGHT + 3)
-#define PICKER_PANEL_H     (PICKER_INFO_Y + 9 - PICKER_PANEL_Y)
+#define PICKER_STEP (PICKER_SHEET_SIZE / STUDIO_ANIM_TIME)
 
-static u8 pickerSlot(const Picker* picker)
+// The sheet sits against the screen's right edge, under the top bar: the
+// 7-pixel bar and the 128-pixel sheet fill the 135 rows above the screen's end.
+enum
 {
-    return (u8)(picker->index < 32 ? picker->index : 0x7F + picker->index - 32);
+    PICKER_TOP = STUDIO_BAR_HEIGHT,
+};
+
+static void sheetRect(const Picker* picker, tic_rect* rect)
+{
+    *rect = (tic_rect){
+        TIC80_WIDTH - picker->slide,
+        PICKER_TOP,
+        PICKER_SHEET_SIZE,
+        PICKER_SHEET_SIZE,
+    };
+}
+
+void picker_sheet_rect(const Picker* picker, tic_rect* rect)
+{
+    sheetRect(picker, rect);
 }
 
 void picker_init(Picker* picker)
 {
     *picker = (Picker){
-        .view = {.open = false, .face = false},
+        .view = {.open = false, .closing = false, .face = false},
         .index = 0,
+        .slide = 0,
     };
 }
 
 void picker_open(Picker* picker)
 {
     picker->view.open = true;
+    picker->view.closing = false;
     picker->index = 0;
+    picker->slide = 0;
 }
 
-bool picker_slot_empty(tic_mem* tic, u8 slot)
+void picker_close(Picker* picker)
 {
-    const u8* glyph = tic->ram->fontAlt.data + slot * BITS_IN_BYTE;
-
-    for(s32 i = 0; i < BITS_IN_BYTE; i++)
-        if(glyph[i])
-            return false;
-
-    return true;
+    if(picker->view.open || picker->view.closing)
+    {
+        picker->view.open = false;
+        picker->view.closing = true;
+    }
 }
 
-const char* picker_category(u8 cell)
+bool picker_active(const Picker* picker)
 {
-    const s32 index = cell < 32 ? cell : cell - 95;
+    return picker->view.open || picker->view.closing;
+}
 
-    if(index < 62)
-        return "BOX DRAWING";
+void picker_tick(Picker* picker)
+{
+    if(picker->view.open)
+    {
+        if(picker->slide < PICKER_SHEET_SIZE)
+        {
+            picker->slide += PICKER_STEP;
 
-    if(index < 82)
-        return "BLOCKS";
+            if(picker->slide > PICKER_SHEET_SIZE)
+                picker->slide = PICKER_SHEET_SIZE;
+        }
+    }
+    else if(picker->view.closing)
+    {
+        picker->slide -= PICKER_STEP;
 
-    if(index < 98)
-        return "ARROWS";
-
-    if(index < 118)
-        return "SHAPES";
-
-    if(index < 148)
-        return "ICONS";
-
-    return "MATH";
+        if(picker->slide <= 0)
+        {
+            picker->slide = 0;
+            picker->view.closing = false;
+        }
+    }
 }
 
 const char* picker_insert_text(const Picker* picker, char* buffer, s32 size)
 {
-    const u32 codepoint = tic_font_codepoint(pickerSlot(picker));
     memset(buffer, 0, size);
 
-    if(codepoint)
-        tic_font_utf8_encode(codepoint, buffer);
-    else if(size)
-        buffer[0] = '?';
+    if(picker->index >= 0 && picker->index < PICKER_CELLS && size)
+    {
+        const u32 codepoint = tic_font_codepoint((u8)picker->index);
+
+        if(codepoint)
+            tic_font_utf8_encode(codepoint, buffer);
+    }
 
     return buffer;
 }
 
 static void insertSelected(Picker* picker, const PickerDeps* deps)
 {
-    char text[32];
+    char text[8];
 
     picker_insert_text(picker, text, sizeof text);
 
-    if(deps->insert)
+    // The width/height cell draws a glyph but inserts nothing.
+    if(*text && deps->insert)
         deps->insert(deps->host, text);
 
-    picker->view.open = false;
+    picker_close(picker);
 }
 
 static void moveSelection(Picker* picker, s32 delta)
 {
     const s32 index = picker->index + delta;
 
-    if(index >= 0 && index < PICKER_SLOTS)
+    if(index >= 0 && index < PICKER_CELLS)
         picker->index = index;
 }
 
 bool picker_key(Picker* picker, const PickerDeps* deps, tic_key key)
 {
+    if(!picker->view.open)
+        return false;
+
     switch(key)
     {
         case tic_key_left: moveSelection(picker, -1); return true;
@@ -134,108 +155,104 @@ bool picker_key(Picker* picker, const PickerDeps* deps, tic_key key)
         case tic_key_tab: picker->view.face = !picker->view.face; return true;
         case tic_key_return:
         case tic_key_numpadenter: insertSelected(picker, deps); return true;
-        case tic_key_escape: picker->view.open = false; return true;
+        case tic_key_escape: picker_close(picker); return true;
         default: return false;
     }
 }
 
-// The collection index under the pointer, or -1 outside the grid.
-static s32 gridSlot(s32 x, s32 y)
+// The font cell under the pointer, or -1 outside the sheet.
+static s32 cellAt(const Picker* picker, s32 x, s32 y)
 {
-    const s32 column = (x - PICKER_GRID_X) / PICKER_CELL_WIDTH;
-    const s32 row = (y - PICKER_GRID_Y) / PICKER_CELL_HEIGHT;
+    tic_rect sheet;
+    sheetRect(picker, &sheet);
 
-    if(x < PICKER_GRID_X || y < PICKER_GRID_Y || column < 0 || column >= PICKER_COLS ||
-       row < 0 || row >= PICKER_SLOTS / PICKER_COLS)
+    if(x < sheet.x || y < sheet.y ||
+       x >= sheet.x + PICKER_SHEET_SIZE || y >= sheet.y + PICKER_SHEET_SIZE)
         return -1;
 
-    return row * PICKER_COLS + column;
+    return ((y - sheet.y) / PICKER_CELL_SIZE) * PICKER_COLS +
+           (x - sheet.x) / PICKER_CELL_SIZE;
 }
 
-void picker_hover(Picker* picker, const PickerDeps* deps, s32 x, s32 y)
+void picker_hover(Picker* picker, s32 x, s32 y)
 {
-    (void)deps;
-    const s32 index = gridSlot(x, y);
+    if(!picker->view.open)
+        return;
 
-    if(index >= 0)
-        picker->index = index;
+    const s32 cell = cellAt(picker, x, y);
+
+    if(cell >= 0)
+        picker->index = cell;
 }
 
 bool picker_click(Picker* picker, const PickerDeps* deps, s32 x, s32 y)
 {
-    const s32 index = gridSlot(x, y);
+    if(!picker->view.open)
+        return true;
 
-    if(index < 0)
+    const s32 cell = cellAt(picker, x, y);
+
+    if(cell < 0)
     {
-        // A click outside the grid leaves the picker without inserting.
-        if(x < PICKER_PANEL_X || x >= PICKER_PANEL_X + PICKER_PANEL_W ||
-           y < PICKER_PANEL_Y || y >= PICKER_PANEL_Y + PICKER_PANEL_H)
-            picker->view.open = false;
-
+        picker_close(picker);
         return true;
     }
 
-    picker->index = index;
+    picker->index = cell;
     insertSelected(picker, deps);
 
     return true;
 }
 
-void picker_cell_rect(s32 index, tic_rect* rect)
+void picker_cell_rect(const Picker* picker, s32 index, tic_rect* rect)
 {
+    tic_rect sheet;
+    sheetRect(picker, &sheet);
+
     *rect = (tic_rect){
-        PICKER_GRID_X + (index % PICKER_COLS) * PICKER_CELL_WIDTH,
-        PICKER_GRID_Y + (index / PICKER_COLS) * PICKER_CELL_HEIGHT,
-        PICKER_CELL_WIDTH,
-        PICKER_CELL_HEIGHT,
+        sheet.x + (index % PICKER_COLS) * PICKER_CELL_SIZE,
+        sheet.y + (index / PICKER_COLS) * PICKER_CELL_SIZE,
+        PICKER_CELL_SIZE,
+        PICKER_CELL_SIZE,
     };
 }
 
-static void drawCell(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim, s32 index)
+bool picker_contains(const Picker* picker, s32 x, s32 y)
 {
-    const u8 slot = (u8)(index < 32 ? index : 0x7F + index - 32);
-    tic_rect rect;
-    picker_cell_rect(index, &rect);
+    tic_rect sheet;
+    sheetRect(picker, &sheet);
 
-    const s32 x = rect.x;
-    const s32 y = rect.y;
-    const bool selected = index == picker->index;
-    const bool empty = picker->view.face && picker_slot_empty(tic, slot);
-    const s32 width = picker->view.face ? TIC_ALTFONT_WIDTH : TIC_FONT_WIDTH;
-    const s32 glyphX = x + (PICKER_CELL_WIDTH - width) / 2;
-    u8 color = selected ? bg : fg;
-
-    if(selected)
-        tic_api_rect(tic, x, y - 1, PICKER_CELL_WIDTH, PICKER_CELL_HEIGHT, select);
-
-    if(empty)
-    {
-        // A dimmed dot marks a cell the alt face has no glyph for.
-        tic_api_rect(tic, x + PICKER_CELL_WIDTH / 2 - 1, y + TIC_FONT_HEIGHT / 2, 2, 1, dim);
-        return;
-    }
-
-    char text[8] = {0};
-    const u32 codepoint = tic_font_codepoint(slot);
-
-    if(codepoint)
-        tic_font_utf8_encode(codepoint, text);
-    else
-        text[0] = '?';
-
-    tic_api_print(tic, text, glyphX, y, color, true, 1, picker->view.face);
+    return x >= sheet.x && y >= sheet.y &&
+           x < sheet.x + PICKER_SHEET_SIZE && y < sheet.y + PICKER_SHEET_SIZE;
 }
 
-void picker_draw(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select, u8 dim)
+void picker_draw(const Picker* picker, tic_mem* tic, u8 bg, u8 fg, u8 select)
 {
-    tic_api_rect(tic, PICKER_PANEL_X, PICKER_PANEL_Y, PICKER_PANEL_W, PICKER_PANEL_H, bg);
-    tic_api_rectb(tic, PICKER_PANEL_X, PICKER_PANEL_Y, PICKER_PANEL_W, PICKER_PANEL_H, fg);
+    tic_rect sheet;
+    sheetRect(picker, &sheet);
 
-    tic_api_print(tic, picker->view.face ? "CHARS: ALT" : "CHARS", PICKER_PANEL_X + 4,
-                  PICKER_TITLE_Y, fg, true, 1, true);
+    tic_api_rect(tic, sheet.x, sheet.y, PICKER_SHEET_SIZE, PICKER_SHEET_SIZE, bg);
 
-    for(s32 index = 0; index < PICKER_SLOTS; index++)
-        drawCell(picker, tic, bg, fg, select, dim, index);
+    // The whole page is raw: the 255 glyph cells and the width/height cell.
+    const tic_font_data* face = picker->view.face ? &tic->ram->fontAlt : &tic->ram->font;
+    const u8* data = (const u8*)face;
 
-    tic_api_print(tic, picker_category(pickerSlot(picker)), PICKER_PANEL_X + 4, PICKER_INFO_Y, fg, true, 1, true);
+    for(s32 cell = 0; cell < PICKER_CELLS; cell++)
+    {
+        const s32 x = sheet.x + (cell % PICKER_COLS) * PICKER_CELL_SIZE;
+        const s32 y = sheet.y + (cell / PICKER_COLS) * PICKER_CELL_SIZE;
+
+        for(s32 row = 0; row < PICKER_CELL_SIZE; row++)
+        {
+            const u8 bits = data[cell * BITS_IN_BYTE + row];
+
+            for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+                if(bits & (1 << bit))
+                    tic_api_pix(tic, x + bit, y + row, fg, false);
+        }
+    }
+
+    tic_rect selected;
+    picker_cell_rect(picker, picker->index, &selected);
+    tic_api_rectb(tic, selected.x, selected.y, selected.w, selected.h, select);
 }

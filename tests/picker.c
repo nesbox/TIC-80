@@ -1,10 +1,11 @@
-/* The character picker links with the text model alone: its 160-glyph grid,
- * keys, pointer and character insertion are driven with no editor and no
- * studio, over the core's two faces.
+/* The character picker links with the text model alone: the raw 16x16 sheet,
+ * its right-aligned slide, keys, pointer and character insertion are driven
+ * with no editor and no studio, over the core's two faces.
  *
  * Target picker-test in cmake/tests.cmake; `ctest -R picker` runs it.
  */
 #include "studio/editors/code/picker.h"
+#include "studio/layout.h"
 #include "fontmap.h"
 #include "core/core.h"
 #include "tools.h"
@@ -40,62 +41,141 @@ static PickerDeps deps(void)
     };
 }
 
-// The collection index of a cell the table gives a code point.
-static s32 indexOf(u32 codepoint)
+static u8 pixelAt(s32 x, s32 y)
 {
-    const u8 cell = tic_font_slot(codepoint);
-    assert(cell != TIC_FONT_SLOT_NONE);
-    return cell < 32 ? cell : cell - 95;
+    return tic_tool_peek4(Tic->ram->vram.screen.data, y * TIC80_WIDTH + x);
 }
 
-static void testNavigation(void)
+// The sheet starts off the right edge, slides to the screen's right edge in
+// the animation's frames, and slides out again when closed.
+static void testSheet(void)
 {
     Picker picker;
     picker_init(&picker);
 
-    assert(!picker.view.open && !picker.view.face && picker.index == 0);
+    assert(!picker.view.open && !picker.view.closing && !picker.view.face);
+    assert(!picker_active(&picker) && picker.index == 0 && picker.slide == 0);
+
+    tic_rect sheet;
+    picker_sheet_rect(&picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH && sheet.y == STUDIO_BAR_HEIGHT);
+    assert(sheet.w == PICKER_SHEET_SIZE && sheet.h == PICKER_SHEET_SIZE);
 
     picker_open(&picker);
-    assert(picker.view.open && picker.index == 0);
+    assert(picker.view.open && !picker.view.closing && picker_active(&picker));
+    assert(picker.index == 0 && picker.slide == 0);
 
-    PickerDeps js = deps();
+    // One tick takes the first step in.
+    picker_tick(&picker);
+    picker_sheet_rect(&picker, &sheet);
+    assert(picker.slide == PICKER_SHEET_SIZE / STUDIO_ANIM_TIME);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE / STUDIO_ANIM_TIME);
 
-    assert(picker_key(&picker, &js, tic_key_right));
-    assert(picker.index == 1);
+    for(s32 i = 1; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
 
-    assert(picker_key(&picker, &js, tic_key_down));
-    assert(picker.index == 1 + PICKER_COLS);
+    picker_sheet_rect(&picker, &sheet);
+    assert(picker.slide == PICKER_SHEET_SIZE);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE);
+    assert(sheet.x + sheet.w == TIC80_WIDTH);
+    assert(sheet.y + sheet.h <= TIC80_HEIGHT);
 
-    assert(picker_key(&picker, &js, tic_key_left));
-    assert(picker.index == PICKER_COLS);
+    // The cells cover the whole sheet, the last one included.
+    tic_rect cell;
+    picker_cell_rect(&picker, 0, &cell);
+    assert(cell.x == sheet.x && cell.y == sheet.y);
+    assert(cell.w == PICKER_CELL_SIZE && cell.h == PICKER_CELL_SIZE);
 
-    assert(picker_key(&picker, &js, tic_key_up));
-    assert(picker.index == 0);
+    picker_cell_rect(&picker, PICKER_CELLS - 1, &cell);
+    assert(cell.x == sheet.x + (PICKER_COLS - 1) * PICKER_CELL_SIZE);
+    assert(cell.y == sheet.y + (PICKER_COLS - 1) * PICKER_CELL_SIZE);
 
-    // The edges keep the selection.
-    assert(picker_key(&picker, &js, tic_key_up));
-    assert(picker.index == 0);
-    assert(picker_key(&picker, &js, tic_key_left));
-    assert(picker.index == 0);
+    assert(picker_contains(&picker, sheet.x, sheet.y));
+    assert(picker_contains(&picker, sheet.x + PICKER_SHEET_SIZE - 1, sheet.y + PICKER_SHEET_SIZE - 1));
+    assert(!picker_contains(&picker, sheet.x - 1, sheet.y));
+    assert(!picker_contains(&picker, sheet.x + PICKER_SHEET_SIZE, sheet.y));
 
-    picker.index = PICKER_SLOTS - 1;
-    assert(picker_key(&picker, &js, tic_key_right));
-    assert(picker.index == PICKER_SLOTS - 1);
+    // Closing slides it back out; it stays active for the frames.
+    picker_close(&picker);
+    assert(!picker.view.open && picker.view.closing && picker_active(&picker));
 
-    assert(picker_key(&picker, &js, tic_key_tab));
-    assert(picker.view.face);
-    assert(picker_key(&picker, &js, tic_key_tab));
-    assert(!picker.view.face);
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+    {
+        picker_tick(&picker);
 
-    // A key the picker does not know stays with the editor.
-    assert(!picker_key(&picker, &js, tic_key_a));
+        if(i + 1 < STUDIO_ANIM_TIME)
+        {
+            picker_sheet_rect(&picker, &sheet);
+            assert(sheet.x > TIC80_WIDTH - PICKER_SHEET_SIZE);
+        }
+    }
 
-    // The numpad Enter inserts too.
-    picker.index = indexOf(0x2502);
-    assert(picker_key(&picker, &js, tic_key_numpadenter));
-    assert(Inserts == 1 && !picker.view.open);
+    assert(!picker_active(&picker) && !picker.view.closing && picker.slide == 0);
+    picker_sheet_rect(&picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH);
 
-    puts("navigation ok");
+    puts("sheet slide ok");
+}
+
+// The page is the face's raw bytes: the 255 glyph cells and the width/height
+// cell, in the theme ink on the theme background, with an 8x8 outline.
+static void testRender(void)
+{
+    Picker picker;
+    picker_init(&picker);
+    picker_open(&picker);
+
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
+
+    tic_rect sheet;
+    picker_sheet_rect(&picker, &sheet);
+
+    const u8* font = (const u8*)&Tic->ram->font;
+    const u8 bits = font[65 * BITS_IN_BYTE];
+    const s32 x = sheet.x + (65 % PICKER_COLS) * PICKER_CELL_SIZE;
+    const s32 y = sheet.y + (65 / PICKER_COLS) * PICKER_CELL_SIZE;
+
+    tic_api_cls(Tic, tic_color_black);
+    picker_draw(&picker, Tic, tic_color_black, tic_color_white, tic_color_red);
+
+    for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+        assert(pixelAt(x + bit, y) == ((bits & (1 << bit)) ? tic_color_white : tic_color_black));
+
+    // The 256th cell is the width/height pair, drawn as it is.
+    const u8 params = font[(PICKER_CELLS - 1) * BITS_IN_BYTE];
+    const s32 px = sheet.x + (PICKER_CELLS - 1) % PICKER_COLS * PICKER_CELL_SIZE;
+    const s32 py = sheet.y + (PICKER_CELLS - 1) / PICKER_COLS * PICKER_CELL_SIZE;
+
+    for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+        assert(pixelAt(px + bit, py) == ((params & (1 << bit)) ? tic_color_white : tic_color_black));
+
+    // The selection is an 8x8 outline, not a filled cell.
+    picker.index = 65;
+    tic_api_cls(Tic, tic_color_black);
+    picker_draw(&picker, Tic, tic_color_black, tic_color_white, tic_color_red);
+
+    tic_rect cell;
+    picker_cell_rect(&picker, 65, &cell);
+    assert(pixelAt(cell.x, cell.y) == tic_color_red);
+    assert(pixelAt(cell.x + PICKER_CELL_SIZE - 1, cell.y) == tic_color_red);
+    assert(pixelAt(cell.x, cell.y + PICKER_CELL_SIZE - 1) == tic_color_red);
+    assert(pixelAt(cell.x + PICKER_CELL_SIZE - 1, cell.y + PICKER_CELL_SIZE - 1) == tic_color_red);
+    assert(pixelAt(cell.x + 3, cell.y + 3) == tic_color_white); // the A's bar, not the outline
+
+    // The alt face draws the alt page.
+    picker.index = 0;
+    picker.view.face = true;
+    tic_api_cls(Tic, tic_color_black);
+    picker_draw(&picker, Tic, tic_color_black, tic_color_white, tic_color_red);
+
+    const u8* alt = (const u8*)&Tic->ram->fontAlt;
+    const u8 altBits = alt[65 * BITS_IN_BYTE];
+
+    for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+        assert(pixelAt(x + bit, y) == ((altBits & (1 << bit)) ? tic_color_white : tic_color_black));
+
+    puts("raw sheet ok");
 }
 
 static void testInsert(void)
@@ -106,37 +186,92 @@ static void testInsert(void)
     picker_init(&picker);
     picker_open(&picker);
 
-    // The left arrow, in list order.
-    picker.index = indexOf(0x2190);
+    // The light vertical, the cell of U+2502.
+    picker.index = tic_font_slot(0x2502);
+    assert(picker.index == 1);
 
-    PickerDeps js = deps();
-    char text[32];
+    char text[8];
+    assert(strcmp(picker_insert_text(&picker, text, sizeof text), "\xE2\x94\x82") == 0);
 
-    assert(strcmp(picker_insert_text(&picker, text, sizeof text), "\xE2\x86\x90") == 0);
+    PickerDeps d = deps();
+    assert(picker_key(&picker, &d, tic_key_return));
+    assert(Inserts == 1 && strcmp(Inserted, "\xE2\x94\x82") == 0);
+    assert(!picker.view.open && picker.view.closing && picker_active(&picker));
+    assert(!picker_key(&picker, &d, tic_key_right));
 
-    assert(picker_key(&picker, &js, tic_key_return));
-    assert(Inserts == 1);
-    assert(strcmp(Inserted, "\xE2\x86\x90") == 0);
-    assert(!picker.view.open);
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
 
-    puts("character insert ok");
+    assert(!picker_active(&picker));
+
+    // An ASCII cell inserts its character.
+    reset();
+    picker_open(&picker);
+    picker.index = 'A';
+    assert(strcmp(picker_insert_text(&picker, text, sizeof text), "A") == 0);
+
+    // The width/height cell inserts nothing.
+    reset();
+    picker_open(&picker);
+    picker.index = PICKER_CELLS - 1;
+    assert(strcmp(picker_insert_text(&picker, text, sizeof text), "") == 0);
+    assert(picker_key(&picker, &d, tic_key_return));
+    assert(Inserts == 0);
+    assert(!picker.view.open && picker.view.closing);
+
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
+
+    puts("insertion ok");
 }
 
-static void testEscape(void)
+static void testNavigation(void)
 {
-    reset();
-
     Picker picker;
     picker_init(&picker);
     picker_open(&picker);
 
-    PickerDeps js = deps();
+    PickerDeps d = deps();
 
-    assert(picker_key(&picker, &js, tic_key_escape));
-    assert(!picker.view.open);
-    assert(Inserts == 0);
+    assert(picker_key(&picker, &d, tic_key_right));
+    assert(picker.index == 1);
 
-    puts("escape ok");
+    assert(picker_key(&picker, &d, tic_key_down));
+    assert(picker.index == 1 + PICKER_COLS);
+
+    assert(picker_key(&picker, &d, tic_key_left));
+    assert(picker.index == PICKER_COLS);
+
+    assert(picker_key(&picker, &d, tic_key_up));
+    assert(picker.index == 0);
+
+    assert(picker_key(&picker, &d, tic_key_up));
+    assert(picker.index == 0);
+
+    assert(picker_key(&picker, &d, tic_key_left));
+    assert(picker.index == 0);
+
+    picker.index = PICKER_CELLS - 1;
+    assert(picker_key(&picker, &d, tic_key_right));
+    assert(picker.index == PICKER_CELLS - 1);
+    assert(picker_key(&picker, &d, tic_key_down));
+    assert(picker.index == PICKER_CELLS - 1);
+
+    assert(picker_key(&picker, &d, tic_key_tab));
+    assert(picker.view.face);
+    assert(picker_key(&picker, &d, tic_key_tab));
+    assert(!picker.view.face);
+
+    assert(!picker_key(&picker, &d, tic_key_a));
+
+    // The numpad Enter inserts too; the closing picker takes no more keys.
+    reset();
+    picker.index = 1;
+    assert(picker_key(&picker, &d, tic_key_numpadenter));
+    assert(Inserts == 1 && !picker.view.open);
+    assert(!picker_key(&picker, &d, tic_key_right));
+
+    puts("navigation ok");
 }
 
 static void testMouse(void)
@@ -147,67 +282,44 @@ static void testMouse(void)
     picker_init(&picker);
     picker_open(&picker);
 
-    PickerDeps js = deps();
-    tic_rect rect;
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
 
-    picker_cell_rect(5, &rect);
-    picker_hover(&picker, &js, rect.x + 2, rect.y + 2);
+    PickerDeps d = deps();
+    tic_rect cell;
+
+    picker_cell_rect(&picker, 5, &cell);
+    picker_hover(&picker, cell.x + 2, cell.y + 2);
     assert(picker.index == 5);
 
-    // A click on a cell inserts and closes.
-    picker_cell_rect(indexOf(0x2502), &rect);
-    assert(picker_click(&picker, &js, rect.x + 2, rect.y + 2));
-    assert(Inserts == 1 && !picker.view.open);
-    assert(strcmp(Inserted, "\xE2\x94\x82") == 0);
+    picker_hover(&picker, 0, 0);
+    assert(picker.index == 5);
 
-    // A click outside closes without inserting.
-    picker_open(&picker);
-    assert(picker_click(&picker, &js, 0, TIC80_HEIGHT - 1));
-    assert(!picker.view.open);
+    picker_cell_rect(&picker, 1, &cell);
+    assert(picker_click(&picker, &d, cell.x + 2, cell.y + 2));
+    assert(Inserts == 1 && strcmp(Inserted, "\xE2\x94\x82") == 0);
+    assert(!picker.view.open && picker.view.closing);
+
+    // The closing sheet takes no pointer changes.
+    picker_hover(&picker, cell.x + 2, cell.y + 2);
+    picker_click(&picker, &d, cell.x + 2, cell.y + 2);
     assert(Inserts == 1);
 
-    puts("mouse ok");
-}
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
 
-static void testEmptyAltCells(void)
-{
-    assert(!picker_slot_empty(Tic, tic_font_slot(0x2500))); // the alt draws the light line
-    assert(picker_slot_empty(Tic, tic_font_slot(0x1F9EA)));  // no alt glyph for the potion
-
+    // A click outside closes without inserting.
     reset();
-
-    Picker picker;
-    picker_init(&picker);
     picker_open(&picker);
-    picker.view.face = true;
 
-    tic_api_cls(Tic, tic_color_black);
-    picker_draw(&picker, Tic, tic_color_black, tic_color_white, tic_color_red, tic_color_green);
+    for(s32 i = 0; i < STUDIO_ANIM_TIME; i++)
+        picker_tick(&picker);
 
-    // The empty cell carries the dimmed dot in the middle of its alt cell.
-    tic_rect rect;
-    picker_cell_rect(indexOf(0x1F9EA), &rect);
-    const u8 pixel = tic_tool_peek4(Tic->ram->vram.screen.data,
-                                    (rect.y + TIC_FONT_HEIGHT / 2) * TIC80_WIDTH + rect.x + 4);
-    assert(pixel == tic_color_green);
+    assert(picker_click(&picker, &d, 0, 0));
+    assert(!picker.view.open && picker.view.closing);
+    assert(Inserts == 0);
 
-    puts("empty alt cells ok");
-}
-
-static void testLabels(void)
-{
-    Picker picker;
-    picker_init(&picker);
-    picker.index = indexOf(0x2190);
-
-    assert(strcmp(picker_category(tic_font_slot(0x2190)), "ARROWS") == 0);
-    assert(strcmp(picker_category(tic_font_slot(0x2502)), "BOX DRAWING") == 0);
-    assert(strcmp(picker_category(tic_font_slot(0x2588)), "BLOCKS") == 0);
-    assert(strcmp(picker_category(tic_font_slot(0x25A0)), "SHAPES") == 0);
-    assert(strcmp(picker_category(tic_font_slot(0x1F511)), "ICONS") == 0);
-    assert(strcmp(picker_category(tic_font_slot(0x00B1)), "MATH") == 0);
-
-    puts("labels ok");
+    puts("mouse ok");
 }
 
 int main(void)
@@ -215,12 +327,11 @@ int main(void)
     Tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
     assert(Tic);
 
-    testNavigation();
+    testSheet();
+    testRender();
     testInsert();
-    testEscape();
+    testNavigation();
     testMouse();
-    testEmptyAltCells();
-    testLabels();
 
     tic_core_close(Tic);
 

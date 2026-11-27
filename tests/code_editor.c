@@ -670,10 +670,65 @@ static void testPicker(void)
 
     modFrame(tic_key_alt, tic_key_c);
     assert(Code_.picker.view.open);
+    assert(Code_.picker.slide == 0);
+    assert(picker_active(&Code_.picker));
 
-    // The panel is drawn over the editor from the next frame on.
+    // The sheet slides in from the right in the animation's frames and ends
+    // against the screen's right edge, under the top bar.
     idleFrames(1);
-    assert(pixelAt(32, STUDIO_BAR_HEIGHT + 1) == tic_color_white);
+    tic_rect sheet;
+    picker_sheet_rect(&Code_.picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE / STUDIO_ANIM_TIME);
+
+    idleFrames(STUDIO_ANIM_TIME - 1);
+    picker_sheet_rect(&Code_.picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE);
+    assert(sheet.x + sheet.w == TIC80_WIDTH);
+    assert(sheet.y == STUDIO_BAR_HEIGHT);
+    assert(sheet.y + sheet.h <= TIC80_HEIGHT);
+
+    // The raw font page: the 'A' cell's bits are the theme ink on the theme
+    // background, and the 256th cell is the width/height pair.
+    {
+        const u8* font = (const u8*)&Tic->ram->font;
+        const u8 bits = font[65 * BITS_IN_BYTE];
+        const s32 cellX = sheet.x + (65 % PICKER_COLS) * PICKER_CELL_SIZE;
+        const s32 cellY = sheet.y + (65 / PICKER_COLS) * PICKER_CELL_SIZE;
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+            assert(pixelAt(cellX + bit, cellY) ==
+                   ((bits & (1 << bit)) ? tic_color_white : tic_color_dark_grey));
+
+        const u8 params = font[(PICKER_CELLS - 1) * BITS_IN_BYTE];
+        const s32 px = sheet.x + ((PICKER_CELLS - 1) % PICKER_COLS) * PICKER_CELL_SIZE;
+        const s32 py = sheet.y + ((PICKER_CELLS - 1) / PICKER_COLS) * PICKER_CELL_SIZE;
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+            assert(pixelAt(px + bit, py) ==
+                   ((params & (1 << bit)) ? tic_color_white : tic_color_dark_grey));
+    }
+
+    // The selection is an 8x8 outline around the cell.
+    {
+        tic_rect cell;
+        picker_cell_rect(&Code_.picker, 0, &cell);
+        assert(pixelAt(cell.x, cell.y) == tic_color_light_blue);
+        assert(pixelAt(cell.x + PICKER_CELL_SIZE - 1, cell.y) == tic_color_light_blue);
+        assert(pixelAt(cell.x, cell.y + PICKER_CELL_SIZE - 1) == tic_color_light_blue);
+        assert(pixelAt(cell.x + 4, cell.y + 4) != tic_color_light_blue);
+    }
+
+    // The hand cursor over the sheet, the normal one outside it.
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + sheet.x + 4;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + sheet.y + 4;
+    idleFrames(1);
+    assert(Tic->ram->vram.vars.cursor.sprite == tic_cursor_hand);
+
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + TIC80_WIDTH / 4;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + TIC80_HEIGHT / 2;
+    idleFrames(1);
+    assert(Tic->ram->vram.vars.cursor.sprite == tic_cursor_arrow);
 
     // Typing and the editor's own keys do nothing behind the picker.
     typeFrame('Z');
@@ -684,20 +739,51 @@ static void testPicker(void)
     keyFrame(tic_key_tab);
     assert(Code_.picker.view.face);
 
-    // One cell right is the light vertical; Enter inserts it and closes.
+    // One cell right is the light vertical; Enter inserts it alone and starts
+    // the slide out.
     idleFrames(1);
     keyFrame(tic_key_right);
-    idleFrames(1);
+    assert(Code_.picker.index == 1);
     keyFrame(tic_key_return);
 
-    assert(!Code_.picker.view.open);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    assert(picker_active(&Code_.picker));
 
     const char inserted[] = {(char)0xE2, (char)0x94, (char)0x82, 'x', '\n', '\0'};
     assert(strcmp(Tic->cart.code.data, inserted) == 0);
     assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
 
-    // The panel is gone and the code is drawn again.
-    assert(pixelAt(32, STUDIO_BAR_HEIGHT + 1) != tic_color_white);
+    // While it slides out it stays drawn and takes no keys; the editor state
+    // is untouched.
+    picker_sheet_rect(&Code_.picker, &sheet);
+    const s32 closingX = sheet.x;
+    assert(closingX >= TIC80_WIDTH - PICKER_SHEET_SIZE);
+
+    const s32 indexBefore = Code_.picker.index;
+    keyFrame(tic_key_right);
+    assert(Code_.picker.index == indexBefore);
+    assert(strcmp(Tic->cart.code.data, inserted) == 0);
+
+    picker_sheet_rect(&Code_.picker, &sheet);
+    assert(sheet.x > closingX);
+
+    {
+        // The Tab switched the page before the insert, so this is the alt one.
+        const u8* font = (const u8*)&Tic->ram->fontAlt;
+        const u8 bits = font[65 * BITS_IN_BYTE];
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+            assert(pixelAt(sheet.x + (65 % PICKER_COLS) * PICKER_CELL_SIZE + bit,
+                           sheet.y + (65 / PICKER_COLS) * PICKER_CELL_SIZE) ==
+                   ((bits & (1 << bit)) ? tic_color_white : tic_color_dark_grey));
+    }
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+    assert(!Code_.picker.view.closing);
+
+    // The sheet is gone and the editor is drawn again.
+    assert(pixelAt(TIC80_WIDTH - PICKER_SHEET_SIZE, STUDIO_BAR_HEIGHT) == tic_color_dark_grey);
 
     // One undo takes the whole insertion back.
     modFrame(tic_key_ctrl, tic_key_z);
@@ -706,25 +792,55 @@ static void testPicker(void)
     // Escape closes without changing the text.
     modFrame(tic_key_alt, tic_key_c);
     assert(Code_.picker.view.open);
-
-    idleFrames(1);
+    idleFrames(STUDIO_ANIM_TIME);
     keyFrame(tic_key_escape);
-    assert(!Code_.picker.view.open);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
     assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
 
     // A click on a cell inserts it too.
     modFrame(tic_key_alt, tic_key_c);
-    tic_rect cell;
-    picker_cell_rect(2, &cell);
+    idleFrames(STUDIO_ANIM_TIME);
 
+    tic_rect cell;
+    picker_cell_rect(&Code_.picker, 2, &cell);
     Tic->ram->input.mouse.relative = false;
     Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + cell.x + 2;
     Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + cell.y + 2;
     clickFrame(cell.x + 2, cell.y + 2);
 
-    assert(!Code_.picker.view.open);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
     assert(Tic->cart.code.data[0] == (char)0xE2 && Tic->cart.code.data[1] == (char)0x94 &&
            Tic->cart.code.data[2] == (char)0x8C);
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
+    // The width/height cell inserts nothing.
+    modFrame(tic_key_alt, tic_key_c);
+    idleFrames(STUDIO_ANIM_TIME);
+    Code_.picker.index = PICKER_CELLS - 1;
+    keyFrame(tic_key_return);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    assert(Tic->cart.code.data[0] == (char)0xE2 && Tic->cart.code.data[1] == (char)0x94 &&
+           Tic->cart.code.data[2] == (char)0x8C);
+
+    idleFrames(STUDIO_ANIM_TIME);
+
+    // A click outside closes without inserting.
+    modFrame(tic_key_alt, tic_key_c);
+    idleFrames(STUDIO_ANIM_TIME);
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + TIC80_HEIGHT - 1;
+    clickFrame(0, TIC80_HEIGHT - 1);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    assert(Tic->cart.code.data[0] == (char)0xE2 && Tic->cart.code.data[1] == (char)0x94 &&
+           Tic->cart.code.data[2] == (char)0x8C);
+
+    idleFrames(STUDIO_ANIM_TIME);
 
     puts("picker ok");
 }
