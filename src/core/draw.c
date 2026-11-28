@@ -761,6 +761,69 @@ static void drawMap(tic_core* core, const tic_map* src, s32 x, s32 y, s32 width,
         }
 }
 
+// A 1bpp glyph whose rows are whole bytes: row y is rows[y], and bit x of it is pixel x, the
+// pixel GLYPH(x, y) in drawChar() reads. The visible columns are the OR of the rows, so the
+// width needs no pixel scan, and only the visible pixels are written.
+static s32 drawChar1(tic_core* core, const u8* rows, s32 x, s32 y, s32 scale, bool fixed, const u8* mapping)
+{
+    enum
+    {
+        Size = TIC_SPRITESIZE
+    };
+
+    // which pixels draw: a set bit shows mapping[1], a clear bit mapping[0]
+    const bool on = mapping[1] != TRANSPARENT_COLOR, off = mapping[0] != TRANSPARENT_COLOR;
+    u8 visible[Size];
+    u8 columns = 0;
+
+    for(s32 r = 0; r < Size; r++)
+    {
+        visible[r] = (u8)((on ? rows[r] : 0) | (off ? ~rows[r] : 0));
+        columns |= visible[r];
+    }
+
+    s32 start = 0, end = Size;
+
+    // the same trimming as drawChar(): empty columns on the left, then on the right
+    if(!fixed)
+    {
+        while(start < Size && !(columns & (1 << start)))
+            start++;
+
+        while(end > start && !(columns & (1 << (end - 1))))
+            end--;
+    }
+
+    s32 width = end - start;
+
+    if(EARLY_CLIP(x, y, Size * scale, Size * scale)) return width;
+
+    if(scale == 1)
+    {
+        const s32 cl = core->state.clip.l, ct = core->state.clip.t, cr = core->state.clip.r, cb = core->state.clip.b;
+        u8* const screen = screenData(core);
+
+        for(s32 row = 0, ys = y; row < Size; row++, ys++)
+        {
+            if(ys < ct || ys >= cb || !visible[row])
+                continue;
+
+            for(s32 col = start, xs = x; col < end; col++, xs++)
+                if(visible[row] & (1 << col) && xs >= cl && xs < cr)
+                    tic_tool_poke4(screen, (u32)(ys * TIC80_WIDTH + xs), mapping[(rows[row] >> col) & 1]);
+        }
+    }
+    else
+    {
+        for(s32 row = 0, ys = y; row < Size; row++, ys += scale)
+            for(s32 col = start, xs = x; col < end; col++, xs += scale)
+                if(visible[row] & (1 << col))
+                    drawRect(core, xs, ys, scale, scale, mapping[(rows[row] >> col) & 1]);
+    }
+
+    return width;
+}
+
 static s32 drawChar(tic_core* core, tic_tileptr* font_char, s32 x, s32 y, s32 scale, bool fixed, u8* mapping)
 {
 
@@ -776,6 +839,9 @@ static s32 drawChar(tic_core* core, tic_tileptr* font_char, s32 x, s32 y, s32 sc
     u8 (*peek)(const void*, u32) = segment->peek;
     bool is4bpp = tileWidth == TIC_SPRITESIZE && segment->ptr_size == sizeof(tic_tile);
     bool is1bpp = tileWidth == TIC_SPRITESIZE && segment->ptr_size == 8;
+
+    if(is1bpp && (offset & 7) == 0)
+        return drawChar1(core, ptr + (offset >> 3), x, y, scale, fixed, mapping);
 
 #define GLYPH(X, Y) (is4bpp   ? tic_tool_peek4(ptr, offset + (u32)((X) + (Y) * tileWidth)) \
                      : is1bpp ? tic_tool_peek1(ptr, offset + (u32)((X) + (Y) * tileWidth)) \
