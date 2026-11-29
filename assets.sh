@@ -86,7 +86,6 @@ demos/car.lua                           car
 demos/fenneldemo.fnl                    fenneldemo
 demos/fire.lua                          fire
 demos/font.lua                          font
-demos/fontmap.js                        fontmap
 demos/gravitydemo.gravity               gravity
 demos/janetdemo.janet                   janetdemo
 demos/jsdemo.js                         jsdemo
