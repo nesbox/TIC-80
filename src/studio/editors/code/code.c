@@ -1199,6 +1199,8 @@ void codePicker(Code* code)
         return;
 
     picker_open(&code->picker);
+    // The map opens on the face the editor is drawing with.
+    code->picker.view.face = code->view->options.altFont;
     keyboard_flush_text();
 }
 

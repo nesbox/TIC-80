@@ -871,6 +871,17 @@ static void testPicker(void)
     idleFrames(STUDIO_ANIM_TIME);
     assert(!picker_active(&Code_.picker));
 
+    // The map opens on the face the editor draws with: tinyfont opens tiny.
+    View.options.altFont = true;
+    idleFrames(1);
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open && Code_.picker.view.face);
+
+    keyFrame(tic_key_escape);
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+    View.options.altFont = false;
+
     puts("picker ok");
 }
 
