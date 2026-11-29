@@ -114,9 +114,10 @@ static inline bool isIdle(Map* map)
     return map->anim.movie == &map->anim.idle;
 }
 
+// the offset is positive while the sheet waits off the right edge
 static inline bool sheetVisible(Map* map)
 {
-    return map->anim.pos.sheet >= 0;
+    return map->anim.pos.sheet <= 0;
 }
 
 // The sheet's own animation, so these stay here. The callers' idle gate is
@@ -165,9 +166,9 @@ static void drawSheetVBank1(Map* map, s32 x, s32 y)
     tic_mem* tic = map->tic;
     const tic_blit* blit = &map->sheet.blit;
 
-    tic_rect rect = {x, y, TIC_SPRITESHEET_SIZE, TIC_SPRITESHEET_SIZE};
+    tic_rect rect = {x + map->anim.pos.sheet, y, TIC_SPRITESHEET_SIZE, TIC_SPRITESHEET_SIZE};
 
-    tic_api_rectb(map->tic, rect.x - 1, rect.y - 1 + map->anim.pos.sheet, rect.w + 2, rect.h + 2, tic_color_white);
+    tic_api_rectb(map->tic, rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2, tic_color_white);
 
     for(s32 i = 1; i < rect.h; i += 4)
     {
@@ -185,12 +186,12 @@ static void drawSheetVBank1(Map* map, s32 x, s32 y)
     }
 
     {
-        s32 bx = map->sheet.rect.x * TIC_SPRITESIZE - 1 + x;
+        s32 bx = map->sheet.rect.x * TIC_SPRITESIZE - 1 + x + map->anim.pos.sheet;
         s32 by = map->sheet.rect.y * TIC_SPRITESIZE - 1 + y;
         s32 bw = map->sheet.rect.w * TIC_SPRITESIZE + 2;
         s32 bh = map->sheet.rect.h * TIC_SPRITESIZE + 2;
 
-        tic_api_rectb(map->tic, bx, by + map->anim.pos.sheet, bw, bh, tic_color_white);
+        tic_api_rectb(map->tic, bx, by, bw, bh, tic_color_white);
     }
 }
 
@@ -248,7 +249,7 @@ static void drawSheetReg(Map* map, s32 x, s32 y)
         }
     }
 
-    tic_api_clip(tic, x, y + map->anim.pos.sheet, TIC_SPRITESHEET_SIZE, TIC_SPRITESHEET_SIZE);
+    tic_api_clip(tic, x + map->anim.pos.sheet, y, TIC_SPRITESHEET_SIZE, TIC_SPRITESHEET_SIZE);
 
     tiles2ram(tic->ram, map->view->tiles);
 
@@ -257,7 +258,7 @@ static void drawSheetReg(Map* map, s32 x, s32 y)
     {
         tic_point start =
                       {
-                          x - blit.page * TIC_SPRITESHEET_SIZE + map->anim.pos.page,
+                          x - blit.page * TIC_SPRITESHEET_SIZE + map->anim.pos.page + map->anim.pos.sheet,
                           y - blit.bank * TIC_SPRITESHEET_SIZE + map->anim.pos.bank},
                   pos = start;
 
@@ -266,7 +267,7 @@ static void drawSheetReg(Map* map, s32 x, s32 y)
             for(blit.page = 0; blit.page < blit.pages; ++blit.page, pos.x += TIC_SPRITESHEET_SIZE)
             {
                 tic->ram->vram.blit.segment = (u8)(tic_blit_calc_segment(&blit));
-                tic_api_spr(tic, 0, pos.x, pos.y + map->anim.pos.sheet, TIC_SPRITESHEET_COLS, TIC_SPRITESHEET_COLS, NULL, 0, 1, tic_no_flip, tic_no_rotate);
+                tic_api_spr(tic, 0, pos.x, pos.y, TIC_SPRITESHEET_COLS, TIC_SPRITESHEET_COLS, NULL, 0, 1, tic_no_flip, tic_no_rotate);
             }
         }
     }
@@ -274,14 +275,15 @@ static void drawSheetReg(Map* map, s32 x, s32 y)
 
 static void drawCursorPos(Map* map, s32 x, s32 y)
 {
-    char pos[sizeof "999:999"];
+    char pos[sizeof "999:999 #999"];
 
     s32 tx = 0, ty = 0;
     getMouseMap(map, &tx, &ty);
 
-    sprintf(pos, "%03i:%03i", tx, ty);
+    // the cell's own tile, as the old toolbar's #000 readout showed it
+    sprintf(pos, "%03i:%03i #%03i", tx, ty, tic_api_mget(map->tic, tx, ty));
 
-    s32 width = tic_api_print(map->tic, pos, TIC80_WIDTH, 0, tic_color_dark_green, true, 1, false);
+    s32 width = tic_api_print(map->tic, pos, TIC80_WIDTH, 0, tic_color_dark_green, true, 1, true);
 
     s32 px = x + (TIC_SPRITESIZE + 3);
     if(px + width >= TIC80_WIDTH) px = x - (width + 2);
@@ -290,12 +292,12 @@ static void drawCursorPos(Map* map, s32 x, s32 y)
     if(py <= MAP_INPUT_Y) py = y + (TIC_SPRITESIZE + 3);
 
     tic_api_rect(map->tic, px - 1, py - 1, width + 1, TIC_FONT_HEIGHT + 1, tic_color_white);
-    tic_api_print(map->tic, pos, px, py, tic_color_light_grey, true, 1, false);
+    tic_api_print(map->tic, pos, px, py, tic_color_light_grey, true, 1, true);
 
     if(map->mode == MAP_FILL_MODE && tic_api_key(map->tic, tic_key_ctrl))
     {
         tic_api_rect(map->tic, px - 1, py - 1 + TIC_FONT_HEIGHT, width + 1, TIC_FONT_HEIGHT + 1, tic_color_white);
-        tic_api_print(map->tic, "replace", px, py + TIC_FONT_HEIGHT, tic_color_dark_blue, true, 1, false);
+        tic_api_print(map->tic, "replace", px, py + TIC_FONT_HEIGHT, tic_color_dark_blue, true, 1, true);
     }
 }
 
@@ -1250,7 +1252,8 @@ void initMap(Map* map, const MapDeps* deps, tic_map* src)
 {
     enum
     {
-        SheetStart = -(TIC_SPRITESHEET_SIZE + STUDIO_BAR_HEIGHT) - 1
+        // far enough that the sheet and its 1 px outline stay off screen
+        SheetStart = TIC_SPRITESHEET_SIZE + 2
     };
 
     if(map->history) history_delete(map->history);
