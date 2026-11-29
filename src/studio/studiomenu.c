@@ -1307,7 +1307,7 @@ void studiomenu_sync_editor(Studio* studio, Menubar* bar, EditorMode mode, void*
 
             menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionGrid, map->canvas.grid);
             menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionRandom, map->canvas.random);
-            menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionTileset, map->anim.pos.sheet >= 0);
+            menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionTileset, map->anim.pos.sheet <= 0);
 
             menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionDraw, map->mode == MAP_DRAW_MODE);
             menubarCheck(MenubarMapApp, COUNT_OF(MenubarMapApp), MapActionDrag, map->mode == MAP_DRAG_MODE);
