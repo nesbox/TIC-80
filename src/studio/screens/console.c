@@ -4098,40 +4098,30 @@ static const KeyRow KeyRows[] =
 };
 
 // The RAM/VRAM tables share one 37-column layout: 7 / 19 / 7, a cell a glyph.
-// The double-line box characters are cells 11-21 of the collection.
-enum
+// The pieces are the collection's double-line characters, so the source shows
+// the table; the cells are 11-21.
+static char* boxRepeat(char* ptr, const char* piece, s32 count)
 {
-    BoxH = 11,
-    BoxV = 12,
-    BoxTL = 13,
-    BoxTR = 14,
-    BoxBL = 15,
-    BoxBR = 16,
-    BoxML = 17,
-    BoxMR = 18,
-    BoxMT = 19,
-    BoxMB = 20,
-    BoxX = 21,
-};
+    const size_t size = strlen(piece);
 
-static char* boxRepeat(char* ptr, u8 symbol, s32 count)
-{
     while(count--)
-        *ptr++ = (char)symbol;
+    {
+        memcpy(ptr, piece, size);
+        ptr += size;
+    }
 
     return ptr;
 }
 
-static char* boxRule(char* ptr, u8 left, u8 fill, u8 join, u8 right)
+static char* boxRule(char* ptr, const char* left, const char* fill, const char* join, const char* right)
 {
-    *ptr++ = (char)left;
+    ptr = boxRepeat(ptr, left, 1);
     ptr = boxRepeat(ptr, fill, 7);
-    *ptr++ = (char)join;
+    ptr = boxRepeat(ptr, join, 1);
     ptr = boxRepeat(ptr, fill, 19);
-    *ptr++ = (char)join;
+    ptr = boxRepeat(ptr, join, 1);
     ptr = boxRepeat(ptr, fill, 7);
-    *ptr++ = (char)right;
-    return ptr;
+    return boxRepeat(ptr, right, 1);
 }
 
 static s32 createRamTable(char* buf)
@@ -4139,19 +4129,19 @@ static s32 createRamTable(char* buf)
     char* ptr = buf;
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxTL, BoxH, BoxH, BoxTR);
-    ptr += sprintf(ptr, "\n%c           96KB RAM LAYOUT         %c", BoxV, BoxV);
+    ptr = boxRule(ptr, "╔", "═", "═", "╗");
+    ptr += sprintf(ptr, "\n║           96KB RAM LAYOUT         ║");
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxML, BoxH, BoxMT, BoxMR);
-    ptr += sprintf(ptr, "\n%c ADDR  %c INFO              %c BYTES %c", BoxV, BoxV, BoxV, BoxV);
+    ptr = boxRule(ptr, "╠", "═", "╦", "╣");
+    ptr += sprintf(ptr, "\n║ ADDR  ║ INFO              ║ BYTES ║");
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxML, BoxH, BoxX, BoxMR);
+    ptr = boxRule(ptr, "╠", "═", "╬", "╣");
 
     for(const RamRow *row = RamRows, *end = row + COUNT_OF(RamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n%c %05X %c %-17s %c %-5i %c", BoxV, row->addr, BoxV, row->info, BoxV, (row + 1)->addr - row->addr, BoxV);
+        ptr += sprintf(ptr, "\n║ %05X ║ %-17s ║ %-5i ║", row->addr, row->info, (row + 1)->addr - row->addr);
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxBL, BoxH, BoxMB, BoxBR);
+    ptr = boxRule(ptr, "╚", "═", "╩", "╝");
     *ptr++ = '\n';
     *ptr = '\0';
 
@@ -4163,19 +4153,19 @@ static s32 createVRamTable(char* buf)
     char* ptr = buf;
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxTL, BoxH, BoxH, BoxTR);
-    ptr += sprintf(ptr, "\n%c          16KB VRAM LAYOUT         %c", BoxV, BoxV);
+    ptr = boxRule(ptr, "╔", "═", "═", "╗");
+    ptr += sprintf(ptr, "\n║          16KB VRAM LAYOUT         ║");
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxML, BoxH, BoxMT, BoxMR);
-    ptr += sprintf(ptr, "\n%c ADDR  %c INFO              %c BYTES %c", BoxV, BoxV, BoxV, BoxV);
+    ptr = boxRule(ptr, "╠", "═", "╦", "╣");
+    ptr += sprintf(ptr, "\n║ ADDR  ║ INFO              ║ BYTES ║");
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxML, BoxH, BoxX, BoxMR);
+    ptr = boxRule(ptr, "╠", "═", "╬", "╣");
 
     for(const RamRow *row = VRamRows, *end = row + COUNT_OF(VRamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n%c %05X %c %-17s %c %-5i %c", BoxV, row->addr, BoxV, row->info, BoxV, (row + 1)->addr - row->addr, BoxV);
+        ptr += sprintf(ptr, "\n║ %05X ║ %-17s ║ %-5i ║", row->addr, row->info, (row + 1)->addr - row->addr);
 
     *ptr++ = '\n';
-    ptr = boxRule(ptr, BoxBL, BoxH, BoxMB, BoxBR);
+    ptr = boxRule(ptr, "╚", "═", "╩", "╝");
     *ptr++ = '\n';
     *ptr = '\0';
 
@@ -4589,37 +4579,17 @@ static void onHelp_fill(Console* console)
     printLine(console);
 }
 
-#ifndef BAREMETALPI
-// The console buffer keeps a glyph cell; the CLI prints UTF-8, so the table's
-// collection cells become their characters there.
-static void printSymbol(u8 symbol)
-{
-    if(symbol == '\n')
-        putchar('\n');
-    else
-    {
-        const u32 codepoint = tic_font_codepoint(symbol);
-
-        if(codepoint)
-        {
-            char utf8[4];
-            const s32 size = tic_font_utf8_encode(codepoint, utf8);
-            fwrite(utf8, 1, size, stdout);
-        }
-    }
-}
-#endif
-
 static void printTable(Console* console, const char* text)
 {
 #ifndef BAREMETALPI
-    for(const char* symbol = text; *symbol; symbol++)
-        printSymbol((u8)*symbol);
+    printf("%s", text);
 #endif
 
-    for(const char *textPointer = text, *endText = textPointer + strlen(text); textPointer != endText;)
+    for(const char* ptr = text; *ptr;)
     {
-        u8 symbol = (u8)*textPointer++;
+        char symbol = 0;
+        const s32 length = consoleCell(ptr, &symbol);
+        ptr += length;
 
         scrollConsole(console);
 
@@ -4629,10 +4599,11 @@ static void printTable(Console* console, const char* text)
         {
             u8 color = CONSOLE_FRONT_TEXT_COLOR;
 
-            if(symbol == '+' || symbol == '|' || symbol == '-' || (symbol < 0x20 && symbol != '\n'))
+            // The collection's double-line box cells.
+            if(symbol >= 11 && symbol <= 21)
                 color = tic_color_dark_grey;
 
-            setSymbol(console, (char)symbol, color, cursorOffset(console));
+            setSymbol(console, symbol, color, cursorOffset(console));
 
             console->cursor.pos.x++;
 
@@ -4661,7 +4632,7 @@ static const char* getLangRuntimeVersion(const tic_script* script)
 
 static void onHelp_vram(Console* console)
 {
-    char buf[1024];
+    char buf[2048];
     createVRamTable(buf);
     printTable(console, buf);
 }

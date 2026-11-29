@@ -166,6 +166,9 @@ if(MSVC)
 
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
 
+    # The help tables spell their box characters in UTF-8.
+    add_compile_options(/utf-8)
+
     # Multi-config generators append the config to the output dirs; the CI, the
     # release jobs and the tools read bin/ and lib/ without a Release or Debug level.
     foreach( OUTPUTCONFIG ${CMAKE_CONFIGURATION_TYPES} )
