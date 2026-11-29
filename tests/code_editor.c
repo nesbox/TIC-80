@@ -829,6 +829,23 @@ static void testPicker(void)
     modFrame(tic_key_ctrl, tic_key_z);
     assert(strcmp(Tic->cart.code.data, "x\n") == 0);
 
+    // Backspace takes the character just inserted back behind the open map.
+    idleFrames(1);
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+    idleFrames(STUDIO_ANIM_TIME);
+    Code_.picker.index = 1;
+    keyFrame(tic_key_return);
+    assert(strcmp(Tic->cart.code.data, one) == 0);
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+    assert(Code_.picker.view.open);
+    assert(Code_.text.cursor.position == Tic->cart.code.data);
+    keyFrame(tic_key_escape);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
     // Escape closes without changing the text.
     modFrame(tic_key_alt, tic_key_c);
     assert(Code_.picker.view.open);

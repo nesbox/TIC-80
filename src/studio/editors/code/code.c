@@ -1359,6 +1359,10 @@ static void processPicker(Code* code)
         if(keyPressed(code, Keys[i]) && picker_key(&code->picker, &deps, Keys[i]))
             break;
 
+    // A character inserted behind the map can be taken back right away.
+    if(keyPressed(code, tic_key_backspace))
+        backspaceChar(code);
+
     if(!code->picker.view.open)
     {
         keyboard_flush_text();

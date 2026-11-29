@@ -316,8 +316,17 @@ static void testMouse(void)
     picker_hover(&picker, cell.x + 2, cell.y + 2);
     assert(picker.index == 5);
 
+    // The keys keep the selection while the pointer rests over the sheet; a
+    // moved pointer takes it back.
+    assert(picker_key(&picker, &d, tic_key_right));
+    assert(picker.index == 6);
+    picker_hover(&picker, cell.x + 2, cell.y + 2);
+    assert(picker.index == 6);
+    picker_hover(&picker, cell.x + 2 + 2 * PICKER_CELL_SIZE, cell.y + 2);
+    assert(picker.index == 7);
+
     picker_hover(&picker, 0, 0);
-    assert(picker.index == 5);
+    assert(picker.index == 7);
 
     // Clicks on cells insert and leave the map open.
     picker_cell_rect(&picker, 1, &cell);

@@ -47,8 +47,9 @@ typedef struct
 typedef struct
 {
     PickerView view;
-    s32 index; // the font cell 0-255
-    s32 slide; // 0-128: the sheet's visible width; x = TIC80_WIDTH - slide
+    s32 index;         // the font cell 0-255
+    s32 slide;         // 0-128: the sheet's visible width; x = TIC80_WIDTH - slide
+    tic_point pointer; // the last hovered pointer, -1: none yet
 
 } Picker;
 
@@ -66,8 +67,8 @@ void picker_tick(Picker*);
 // A key the editor read this frame; true when the picker used it.
 bool picker_key(Picker*, const PickerDeps*, tic_key key);
 
-// Screen coordinates: hover moves the selection, a click on a cell inserts
-// and keeps the picker open; a click outside closes it.
+// Screen coordinates: a moving pointer moves the selection, a click on a cell
+// inserts and keeps the picker open; a click outside closes it.
 void picker_hover(Picker*, s32 x, s32 y);
 bool picker_click(Picker*, const PickerDeps*, s32 x, s32 y);
 

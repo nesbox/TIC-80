@@ -56,6 +56,7 @@ void picker_init(Picker* picker)
         .view = {.open = false, .closing = false, .face = false},
         .index = 0,
         .slide = 0,
+        .pointer = {-1, -1},
     };
 }
 
@@ -65,6 +66,7 @@ void picker_open(Picker* picker)
     picker->view.closing = false;
     picker->index = 0;
     picker->slide = 0;
+    picker->pointer = (tic_point){-1, -1};
 }
 
 void picker_close(Picker* picker)
@@ -173,10 +175,19 @@ static s32 cellAt(const Picker* picker, s32 x, s32 y)
            (x - sheet.x) / PICKER_CELL_SIZE;
 }
 
+// Screen coordinates: hover moves the selection, a click on a cell inserts
+// and keeps the picker open; a click outside closes it.
 void picker_hover(Picker* picker, s32 x, s32 y)
 {
     if(!picker->view.open)
         return;
+
+    // Only a moving pointer takes the selection, so the keys stay free while
+    // the pointer rests over the sheet.
+    if(picker->pointer.x == x && picker->pointer.y == y)
+        return;
+
+    picker->pointer = (tic_point){x, y};
 
     const s32 cell = cellAt(picker, x, y);
 
