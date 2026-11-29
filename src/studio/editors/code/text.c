@@ -141,9 +141,8 @@ static void normalizeSource(char* buffer)
 
         if(codepoint == 0xFFFD)
         {
-            out[n++] = (char)0xEF;
-            out[n++] = (char)0xBF;
-            out[n++] = (char)0xBD;
+            memcpy(out + n, "\xEF\xBF\xBD", 3);
+            n += 3;
         }
         else
         {
