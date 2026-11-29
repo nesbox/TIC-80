@@ -28,11 +28,11 @@
 
 #define PICKER_STEP (PICKER_SHEET_SIZE / STUDIO_ANIM_TIME)
 
-// The sheet sits against the screen's right edge, under the top bar: the
-// 7-pixel bar and the 128-pixel sheet fill the 135 rows above the screen's end.
+// The sheet sits against the screen's right edge, a row under the top bar: the
+// bar, the row and the 128-pixel sheet fill the screen's height.
 enum
 {
-    PICKER_TOP = STUDIO_BAR_HEIGHT,
+    PICKER_TOP = STUDIO_BAR_HEIGHT + 1,
 };
 
 static void sheetRect(const Picker* picker, tic_rect* rect)
@@ -251,8 +251,6 @@ void picker_draw(const Picker* picker, tic_mem* tic, u8 fg, u8 select)
         }
     }
 
-    tic_api_rectb(tic, sheet.x, sheet.y, PICKER_SHEET_SIZE, PICKER_SHEET_SIZE, tic_color_white);
-
     // The selected cell: a filled square, its glyph redrawn over it.
     tic_rect selected;
     picker_cell_rect(picker, picker->index, &selected);
@@ -266,4 +264,8 @@ void picker_draw(const Picker* picker, tic_mem* tic, u8 fg, u8 select)
             if(bits & (1 << bit))
                 tic_api_pix(tic, selected.x + bit, selected.y + row, fg, false);
     }
+
+    // The frame's left and top sit outside the sheet, so the selection square
+    // at the first row/column stays whole.
+    tic_api_rectb(tic, sheet.x - 1, sheet.y - 1, PICKER_SHEET_SIZE + 1, PICKER_SHEET_SIZE + 1, tic_color_white);
 }

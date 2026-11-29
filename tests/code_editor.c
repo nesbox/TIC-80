@@ -686,7 +686,7 @@ static void testPicker(void)
     picker_sheet_rect(&Code_.picker, &sheet);
     assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE);
     assert(sheet.x + sheet.w == TIC80_WIDTH);
-    assert(sheet.y == STUDIO_BAR_HEIGHT);
+    assert(sheet.y == STUDIO_BAR_HEIGHT + 1);
     assert(sheet.y + sheet.h <= TIC80_HEIGHT);
 
     // The raw page is the theme ink on black with a white 1px frame; the
@@ -701,8 +701,8 @@ static void testPicker(void)
             assert(pixelAt(cellX + bit, cellY) ==
                    ((bits & (1 << bit)) ? tic_color_white : tic_color_black));
 
-        assert(pixelAt(sheet.x + PICKER_SHEET_SIZE - 1, sheet.y) == tic_color_white);
-        assert(pixelAt(sheet.x, sheet.y + PICKER_SHEET_SIZE - 1) == tic_color_white);
+        assert(pixelAt(sheet.x + PICKER_SHEET_SIZE - 1, sheet.y - 1) == tic_color_white);
+        assert(pixelAt(sheet.x - 1, sheet.y + PICKER_SHEET_SIZE - 1) == tic_color_white);
 
         const u8 params = font[(PICKER_CELLS - 1) * BITS_IN_BYTE];
         const s32 px = sheet.x + ((PICKER_CELLS - 1) % PICKER_COLS) * PICKER_CELL_SIZE;
@@ -719,7 +719,7 @@ static void testPicker(void)
     {
         tic_rect cell;
         picker_cell_rect(&Code_.picker, 0, &cell);
-        assert(pixelAt(cell.x, cell.y) == tic_color_light_blue);
+        assert(pixelAt(cell.x, cell.y) == tic_color_light_blue); // the square, not the frame
         assert(pixelAt(cell.x + 4, cell.y + 2) == tic_color_white);
         assert(pixelAt(cell.x + 4, cell.y + 4) == tic_color_light_blue);
     }

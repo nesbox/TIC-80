@@ -58,7 +58,7 @@ static void testSheet(void)
 
     tic_rect sheet;
     picker_sheet_rect(&picker, &sheet);
-    assert(sheet.x == TIC80_WIDTH && sheet.y == STUDIO_BAR_HEIGHT);
+    assert(sheet.x == TIC80_WIDTH && sheet.y == STUDIO_BAR_HEIGHT + 1);
     assert(sheet.w == PICKER_SHEET_SIZE && sheet.h == PICKER_SHEET_SIZE);
 
     picker_open(&picker);
@@ -139,14 +139,14 @@ static void testRender(void)
     for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
         assert(pixelAt(x + bit, y) == ((bits & (1 << bit)) ? tic_color_white : tic_color_black));
 
-    // The white 1px frame around the black sheet.
-    assert(pixelAt(sheet.x + PICKER_SHEET_SIZE - 1, sheet.y) == tic_color_white);
-    assert(pixelAt(sheet.x, sheet.y + PICKER_SHEET_SIZE - 1) == tic_color_white);
+    // The white frame: the left/top outside the sheet, the right/bottom on its edge.
+    assert(pixelAt(sheet.x + PICKER_SHEET_SIZE - 1, sheet.y - 1) == tic_color_white);
+    assert(pixelAt(sheet.x - 1, sheet.y + PICKER_SHEET_SIZE - 1) == tic_color_white);
 
     // The selection is a filled square; the cell's glyph stays on top.
     tic_rect cell;
     picker_cell_rect(&picker, 0, &cell);
-    assert(pixelAt(cell.x, cell.y) == tic_color_red);
+    assert(pixelAt(cell.x, cell.y) == tic_color_red);           // the square, not the frame
     assert(pixelAt(cell.x + 4, cell.y + 2) == tic_color_white); // the light line
     assert(pixelAt(cell.x + 4, cell.y + 4) == tic_color_red);
 
