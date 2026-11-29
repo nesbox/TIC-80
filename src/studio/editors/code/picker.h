@@ -47,8 +47,8 @@ typedef struct
 typedef struct
 {
     PickerView view;
-    s32 index;  // the font cell 0-255
-    s32 slide;  // 0-128: the sheet's visible width; x = TIC80_WIDTH - slide
+    s32 index; // the font cell 0-255
+    s32 slide; // 0-128: the sheet's visible width; x = TIC80_WIDTH - slide
 
 } Picker;
 

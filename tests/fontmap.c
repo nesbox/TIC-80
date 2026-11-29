@@ -64,17 +64,17 @@ static void testTable(tic_mem* tic)
     assert(tic_font_codepoint(0xFF) == 0);
 
     // Samples of each collection category, in list order.
-    assert(tic_font_slot(0x2500) == 0);   // light horizontal
-    assert(tic_font_slot(0x2502) == 1);   // light vertical
-    assert(tic_font_slot(0x2554) == 13);  // double top-left
-    assert(tic_font_slot(0x2588) == 0x9D); // full block
-    assert(tic_font_slot(0x2596) == 0xA7); // quadrant
-    assert(tic_font_slot(0x2190) == 0xB1); // left arrow
-    assert(tic_font_slot(0x25A0) == 0xC1); // filled square
+    assert(tic_font_slot(0x2500) == 0);     // light horizontal
+    assert(tic_font_slot(0x2502) == 1);     // light vertical
+    assert(tic_font_slot(0x2554) == 13);    // double top-left
+    assert(tic_font_slot(0x2588) == 0x9D);  // full block
+    assert(tic_font_slot(0x2596) == 0xA7);  // quadrant
+    assert(tic_font_slot(0x2190) == 0xB1);  // left arrow
+    assert(tic_font_slot(0x25A0) == 0xC1);  // filled square
     assert(tic_font_slot(0x1F511) == 0xD5); // key
     assert(tic_font_slot(0x1F512) == 0xF2); // lock
-    assert(tic_font_slot(0x00B1) == 0xF3); // plus-minus
-    assert(tic_font_slot(0x00B7) == 0xFE); // middle dot
+    assert(tic_font_slot(0x00B1) == 0xF3);  // plus-minus
+    assert(tic_font_slot(0x00B7) == 0xFE);  // middle dot
 
     assert(tic_font_codepoint(0) == 0x2500);
     assert(tic_font_codepoint(13) == 0x2554);

@@ -209,7 +209,11 @@ static void testSearch(void)
 
     // A match after a UTF-8 character is its lead byte, on a boundary: the
     // search steps bytes and never invents a position inside a sequence.
-    setup("a" "\xE2\x94\x82" "foo" "\xE2\x94\x82" "bar");
+    setup("a"
+          "\xE2\x94\x82"
+          "foo"
+          "\xE2\x94\x82"
+          "bar");
 
     const char* afterBox = code_search_down(Buffer, Buffer, "foo");
     assert(afterBox == Buffer + 4);

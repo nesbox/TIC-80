@@ -912,8 +912,12 @@ static void testUtf8Input(void)
     assert(ask.kind == CONSOLE_ASK_CART_LOADED);
     hostAnswer(host, (ConsoleAnswer){.name = ""});
 
-    console_trace(host->console, "cart " "\xE2\x94\x82" ".tic", tic_color_white);
-    assert(said(host, "\x01" ".tic"));
+    console_trace(host->console, "cart "
+                                 "\xE2\x94\x82"
+                                 ".tic",
+                  tic_color_white);
+    assert(said(host, "\x01"
+                      ".tic"));
     assert(!said(host, "\xE2\x94\x82"));
 
     // The printed path copies back as the same UTF-8.
@@ -930,7 +934,8 @@ static void testUtf8Input(void)
         assert(Clipboard && strcmp(Clipboard, "cart \xE2\x94\x82.tic") == 0);
     }
 
-    tic_sys_clipboard_set("\xE2\x94\x82" "x");
+    tic_sys_clipboard_set("\xE2\x94\x82"
+                          "x");
 
     pressKey(host, tic_key_v, tic_key_ctrl);
     ask = hostTick(host);

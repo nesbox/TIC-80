@@ -75,7 +75,6 @@ struct tic_script
     // The 1-based line in the cart's code an error text points at, or 0 when
     // the binding cannot place it. NULL when the language cannot.
     s32 (*errorLine)(tic_mem* memory, const char* text);
-
 };
 
 struct LangRuntimeVersion

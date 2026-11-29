@@ -446,7 +446,9 @@ static const char Box[] = "\xE2\x94\x82"; // U+2502, three bytes
 static void testUtf8(void)
 {
     // A code point is one cell: "a│b" is three columns, five bytes.
-    setup("a" "\xE2\x94\x82" "b\n");
+    setup("a"
+          "\xE2\x94\x82"
+          "b\n");
 
     assert(text_columns(Buffer, Buffer + strlen(Buffer)) == 4);
     assert(text_next(Buffer) == Buffer + 1);
@@ -484,17 +486,23 @@ static void testUtf8(void)
     assert(Text_.cursor.position == Buffer + 1);
 
     text_undo(&Text_);
-    assert(strcmp(Buffer, "a" "\xE2\x94\x82" "b\n") == 0);
+    assert(strcmp(Buffer, "a"
+                          "\xE2\x94\x82"
+                          "b\n") == 0);
 
     // Delete removes the whole character too, the caret staying before it.
-    setup("a" "\xE2\x94\x82" "b\n");
+    setup("a"
+          "\xE2\x94\x82"
+          "b\n");
     Text_.cursor.position = Buffer + 1;
     text_delete_char(&Text_);
     assert(strcmp(Buffer, "ab\n") == 0);
     assert(Text_.cursor.position == Buffer + 1);
 
     // A selection over a character deletes all of its bytes.
-    setup("a" "\xE2\x94\x82" "b\n");
+    setup("a"
+          "\xE2\x94\x82"
+          "b\n");
     Text_.cursor.position = Buffer + 4;
     Text_.cursor.selection = Buffer + 1;
     assert(replaceSelection(&Text_));
@@ -509,7 +517,9 @@ static void testUtf8(void)
     history(&Text_);
     updateColumn(&Text_);
 
-    assert(strcmp(Buffer, "a" "\xE2\x94\x82" "b\n") == 0);
+    assert(strcmp(Buffer, "a"
+                          "\xE2\x94\x82"
+                          "b\n") == 0);
     assert(Text_.cursor.column == 2);
     assert(Text_.cursor.position == Buffer + 4);
 
@@ -519,7 +529,8 @@ static void testUtf8(void)
     assert(strcmp(Buffer, "ab\n") == 0);
 
     // A line start snaps out of a multi-byte first character.
-    setup("\xE2\x94\x82" "a\n");
+    setup("\xE2\x94\x82"
+          "a\n");
     Text_.cursor.position = Buffer + 4;
     startLine(&Text_);
     assert(Text_.cursor.position == Buffer);
@@ -550,8 +561,10 @@ static void testUtf8(void)
     assert(text_next(TooHigh) == TooHigh + 1);
 
     // The loaded source is normalized: an invalid byte becomes U+FFFD.
-    setup("\x80" "a");
-    assert(strcmp(Buffer, "\xEF\xBF\xBD" "a") == 0);
+    setup("\x80"
+          "a");
+    assert(strcmp(Buffer, "\xEF\xBF\xBD"
+                          "a") == 0);
     assert(text_next(Buffer) == Buffer + 3);
     assert(text_columns(Buffer, Buffer + 4) == 2);
 
@@ -566,7 +579,9 @@ static void testUtf8(void)
 static void testUtf8Syntax(void)
 {
     // The whole character is a comment, its continuation bytes included.
-    setup("-- " "\xE2\x94\x82" " note\n");
+    setup("-- "
+          "\xE2\x94\x82"
+          " note\n");
     parseSyntaxColor(&Text_);
 
     assert(getState(&Text_, Buffer + 3)->syntax == SyntaxType_COMMENT);
@@ -574,7 +589,9 @@ static void testUtf8Syntax(void)
     assert(getState(&Text_, Buffer + 5)->syntax == SyntaxType_COMMENT);
 
     // And a string, where the language delimits one.
-    setup("\"" "\xE2\x94\x82" "\"\n");
+    setup("\""
+          "\xE2\x94\x82"
+          "\"\n");
     parseSyntaxColor(&Text_);
     assert(getState(&Text_, Buffer + 1)->syntax == SyntaxType_STRING);
     assert(getState(&Text_, Buffer + 2)->syntax == SyntaxType_STRING);

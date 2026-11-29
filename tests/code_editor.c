@@ -325,7 +325,8 @@ static void testUtf8Clipboard(void)
     Code_.text.cursor.position = Tic->cart.code.data + MAX_CODE - 1;
 
     free(Clipboard);
-    Clipboard = strdup("\xE2\x94\x82" "z");
+    Clipboard = strdup("\xE2\x94\x82"
+                       "z");
 
     View.frame.clipboard = TIC_CLIPBOARD_PASTE;
     frame();
@@ -354,7 +355,8 @@ static void testFind(void)
 
     // A selected character seeds the find text whole, and Backspace removes
     // the whole character, not one byte of it.
-    setup("\xE2\x94\x82" "ab\n");
+    setup("\xE2\x94\x82"
+          "ab\n");
     Code_.text.cursor.selection = Tic->cart.code.data;
     Code_.text.cursor.position = Tic->cart.code.data + 3;
 
@@ -886,7 +888,8 @@ static void assertCell(const u8* cell, s32 x0, s32 width, const char* what)
 // slot byte does; the caret and the selection cover whole cells.
 static void testUtf8Display(void)
 {
-    static const char Utf8[] = "\xE2\x94\x82" "A\nx\n";
+    static const char Utf8[] = "\xE2\x94\x82"
+                               "A\nx\n";
     static u8 Expected[TIC_FONT_WIDTH * TIC_FONT_HEIGHT];
 
     for(s32 face = 0; face < 2; face++)
@@ -939,7 +942,9 @@ static void testUtf8Display(void)
     }
 
     // An unknown code point draws '?' in its one cell.
-    setup("A" "\xD0\x91" "B\n");
+    setup("A"
+          "\xD0\x91"
+          "B\n");
     setMinimapTheme();
     Code_.text.cursor.position = Tic->cart.code.data + strlen(Tic->cart.code.data);
     frame();
@@ -951,7 +956,9 @@ static void testUtf8Display(void)
     assertCell(Expected, 7 + TIC_FONT_WIDTH, TIC_FONT_WIDTH, "unknown as ?");
 
     // Right and Backspace step the whole character, and one undo restores it.
-    setup("A" "\xD0\x91" "B\n");
+    setup("A"
+          "\xD0\x91"
+          "B\n");
     setMinimapTheme();
     Code_.text.cursor.position = Tic->cart.code.data + 1;
     keyFrame(tic_key_right);
@@ -962,7 +969,9 @@ static void testUtf8Display(void)
     assert(strcmp(Tic->cart.code.data, "AB\n") == 0);
 
     modFrame(tic_key_ctrl, tic_key_z);
-    assert(strcmp(Tic->cart.code.data, "A" "\xD0\x91" "B\n") == 0);
+    assert(strcmp(Tic->cart.code.data, "A"
+                                       "\xD0\x91"
+                                       "B\n") == 0);
 
     puts("utf8 display ok");
 }

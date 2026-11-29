@@ -462,7 +462,10 @@ static void testAsks(tic_mem* tic)
 // target, and both hits are its whole sequences.
 static void testSeekUtf8(void)
 {
-    setup("\xE2\x94\x82" "a" "\xE2\x94\x82" "\n");
+    setup("\xE2\x94\x82"
+          "a"
+          "\xE2\x94\x82"
+          "\n");
     assert(Text_.cursor.position == Buffer);
 
     keyFrame(Tic, tic_key_semicolon);

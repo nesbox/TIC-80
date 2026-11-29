@@ -1895,8 +1895,8 @@ static void textEditTick(Code* code)
 
         const tic_point mouse = tic_api_mouse(code->tic);
         ui_cursor(code->tic, picker_contains(&code->picker, mouse.x, mouse.y)
-                                  ? tic_cursor_hand
-                                  : tic_cursor_arrow);
+                                 ? tic_cursor_hand
+                                 : tic_cursor_arrow);
 
         if(code->picker.view.open)
             processPicker(code);
