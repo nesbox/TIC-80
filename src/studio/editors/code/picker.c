@@ -78,6 +78,14 @@ void picker_close(Picker* picker)
     }
 }
 
+// Drops the map without the slide: the mode behind it is leaving.
+void picker_hide(Picker* picker)
+{
+    picker->view.open = false;
+    picker->view.closing = false;
+    picker->slide = 0;
+}
+
 bool picker_active(const Picker* picker)
 {
     return picker->view.open || picker->view.closing;

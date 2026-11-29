@@ -159,8 +159,21 @@ static void normalizeSource(char* buffer)
         strcpy(buffer, out);
     else
     {
-        memcpy(buffer, out, TIC_CODE_SIZE - 1);
-        buffer[TIC_CODE_SIZE - 1] = 0;
+        // The cut keeps whole code points: a split sequence is not UTF-8.
+        s32 keep = 0;
+
+        while(keep < n)
+        {
+            const s32 length = tic_font_utf8_length(out + keep);
+
+            if(keep + length >= TIC_CODE_SIZE)
+                break;
+
+            keep += length;
+        }
+
+        memcpy(buffer, out, keep);
+        buffer[keep] = 0;
     }
 
     free(out);
@@ -1206,7 +1219,7 @@ s32 insertTab(Text* text, char* line_start, char* pos)
         {
             insertCode(text, pos++, " ");
             count++;
-            if((pos - line_start) % tab_size == 0)
+            if(text_columns(line_start, pos) % tab_size == 0)
                 break;
         }
 

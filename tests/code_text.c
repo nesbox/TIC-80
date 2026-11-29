@@ -5,6 +5,7 @@
  * cmake/tests.cmake; `ctest -R code-text` runs both.
  */
 #include "studio/editors/code/text.h"
+#include "fontmap.h"
 #include "script.h"
 
 #include <assert.h>
@@ -373,6 +374,13 @@ static void testTab(void)
     assert(text_do_tab(&Text_, true, false));
     assert(strcmp(Buffer, "x\n") == 0);
 
+    // The stops count glyphs: │ is one column and three bytes.
+    setup("\xE2\x94\x82\n");
+    Text_.cursor.position = Buffer + 3;
+
+    assert(text_do_tab(&Text_, false, false));
+    assert(strcmp(Buffer, "\xE2\x94\x82   \n") == 0);
+
     Options.spacesForTab = false;
 
     puts("tab ok");
@@ -600,6 +608,37 @@ static void testUtf8Syntax(void)
     puts("utf8 syntax ok");
 }
 
+// A source at the buffer's edge is cut between characters, not inside one:
+// the promise of valid UTF-8 holds at the limit too.
+static void testNormalizeEdge(void)
+{
+    text_free(&Text_);
+    memset(Buffer, 0, sizeof Buffer);
+
+    const s32 size = TIC_CODE_SIZE - 1;
+
+    memset(Buffer, 'A', size - 1);
+    Buffer[size - 1] = (char)0xFF; // becomes U+FFFD, three bytes
+    Buffer[size] = '\0';
+
+    text_init(&Text_, Buffer, Options, NULL, NULL);
+
+    // The replacement does not fit whole, so the cut drops it entirely.
+    assert(strlen(Buffer) == (size_t)(size - 1));
+    assert(Buffer[size - 1] == '\0');
+    assert(Buffer[size - 2] == 'A');
+
+    for(s32 i = 0; Buffer[i];)
+    {
+        u32 codepoint = 0;
+        i += tic_font_utf8_next(Buffer + i, 4, &codepoint);
+        assert(codepoint != 0xFFFD);
+    }
+
+    text_free(&Text_);
+    puts("normalize edge ok");
+}
+
 int main(void)
 {
     testCap();
@@ -617,6 +656,7 @@ int main(void)
     testTrim();
     testUtf8();
     testUtf8Syntax();
+    testNormalizeEdge();
 
     return 0;
 }

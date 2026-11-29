@@ -1420,6 +1420,22 @@ static void testSpriteSegments(void)
     refMapSeg(0, 0, 0);
     expectFrame("map segment frame");
 
+    // Segments 0 and 1 are the two system font pages; their first cells
+    // differ, so the face each path reads is visible.
+    reset();
+    tic_api_cls(Tic, 7);
+    Tic->ram->vram.blit.segment = 0;
+    tic_api_spr(Tic, 0, 10, 10, 1, 1, NULL, 0, 1, tic_no_flip, tic_no_rotate);
+    refSpriteSeg(0, 10, 10, 7, NULL, 0);
+    expectFrame("spr font segment frame");
+
+    reset();
+    tic_api_cls(Tic, 7);
+    Tic->ram->vram.blit.segment = 1;
+    tic_api_spr(Tic, 0, 10, 10, 1, 1, NULL, 0, 1, tic_no_flip, tic_no_rotate);
+    refSpriteSeg(0, 10, 10, 7, NULL, 0);
+    expectFrame("spr alt font segment frame");
+
     memset(Tic->ram->tiles.data, 0, sizeof(Tic->ram->tiles));
     memset(Tic->ram->sprites.data, 0, sizeof(Tic->ram->sprites));
     memset(Tic->ram->map.data, 0, sizeof(Tic->ram->map));
@@ -2270,6 +2286,40 @@ static void testPrintFont(void)
     tic_api_print(Tic, "\xE2\x95\x94\xE2\x95\x90\xE2\x95\x90\xE2\x95\x97\n\xE2\x95\x91  \xE2\x95\x91\n\xE2\x95\x9A\xE2\x95\x90\xE2\x95\x90\xE2\x95\x9D", 10, 40, 15, true, 1, false);
     refPrintFixed("\x0D\x0B\x0B\x0E\n\x0C  \x0C\n\x0F\x0B\x0B\x10", 10, 40, 15, 1, false);
     expectFrame("print box table frame");
+
+    // The rounded corners point the way their names say: ╰─╯ runs along one
+    // row, the verticals above its ends, in both faces.
+    reset();
+    tic_api_print(Tic, "\xE2\x95\xB0\xE2\x94\x80\xE2\x95\xAF", 10, 50, 15, true, 1, false);
+
+    for(s32 x = 13; x <= 23; x++)
+        assert(tic_tool_peek4(screen(), (50 + 2) * TIC80_WIDTH + x));
+
+    assert(tic_tool_peek4(screen(), (50 + 1) * TIC80_WIDTH + 12));
+    assert(tic_tool_peek4(screen(), (50 + 1) * TIC80_WIDTH + 24));
+
+    reset();
+    tic_api_print(Tic, "\xE2\x95\xB0\xE2\x94\x80\xE2\x95\xAF", 10, 60, 15, true, 1, true);
+
+    for(s32 x = 12; x <= 18; x++)
+        assert(tic_tool_peek4(screen(), (60 + 2) * TIC80_WIDTH + x));
+
+    assert(tic_tool_peek4(screen(), (60 + 1) * TIC80_WIDTH + 11));
+    assert(tic_tool_peek4(screen(), (60 + 1) * TIC80_WIDTH + 19));
+
+    // TAB advances, the other controls and the variation selectors skip, and
+    // an invalid sequence draws the unknown glyph.
+    assert(tic_api_print(Tic, "A\tB", 0, 0, 15, true, 1, false) == 3 * TIC_FONT_WIDTH);
+    assert(tic_api_print(Tic, "A\x01\x7F"
+                              "B",
+                         0, 0, 15, true, 1, false) == 2 * TIC_FONT_WIDTH);
+    assert(tic_api_print(Tic, "A\xEF\xB8\x8F"
+                              "B",
+                         0, 0, 15, true, 1, false) == 2 * TIC_FONT_WIDTH);
+    assert(tic_api_print(Tic, "A\xC3"
+                              "B",
+                         0, 0, 15, true, 1, false) == 3 * TIC_FONT_WIDTH);
+    assert(tic_api_print(Tic, "A\xC3", 0, 0, 15, true, 1, false) == 2 * TIC_FONT_WIDTH);
 
     memset(Tic->ram->sprites.data, 0, sizeof(Tic->ram->sprites));
     reset();

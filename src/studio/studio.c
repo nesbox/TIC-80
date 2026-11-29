@@ -1350,6 +1350,10 @@ static void studioApply(Studio* studio, ModeState* state, const ModeAction* acti
 #if !defined(BUILD_EDITORS)
     (void)intent;
 #else
+    // The character map is the code editor's overlay; another screen hides it.
+    if(from == TIC_CODE_MODE && target != from)
+        codePickerHide(studio->code);
+
     if(intent != StudioGoResume)
     {
         // The music editor's tab toggles when its own mode is asked for.

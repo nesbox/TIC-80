@@ -88,6 +88,9 @@
 #define CONSOLE_BUFFER_ROWS    (CONSOLE_BUFFER_SIZE / CONSOLE_BUFFER_WIDTH)
 #define CONSOLE_ERROR_UNSET    (-CONSOLE_BUFFER_SIZE - 1)
 #define DEFAULT_CHMOD          0755
+// Slot 0 draws the ─ glyph, while a cell of 0 is the empty one: the console
+// keeps the line under a byte no slot uses.
+#define CONSOLE_CELL_LINE 0xFF
 
 // clang-format off
 #define IMPORT_CMD_LIST(macro)  \
@@ -570,35 +573,37 @@ static void nextLine(Console* console)
     console->cursor.pos.y++;
 }
 
-static bool iswrap(char sym)
+// The wrap cells are the blanks and the bar; a collection slot is a glyph,
+// so the cell byte alone cannot classify it.
+static bool iswrap(char sym, u32 codepoint)
 {
-    switch(sym)
-    {
-        case '|': return true;
-    }
+    if(sym == ' ')
+        return true;
 
-    return isspace((u8)sym);
+    return codepoint == '\n' || sym == '|';
 }
 
 // The glyph slot of a code point: ASCII stays itself, a mapped character its
-// slot, an unknown one '?'. Returns the character's byte length.
-static s32 consoleCell(const char* text, char* symbol)
+// slot, an unknown one '?', slot 0 (─) CONSOLE_CELL_LINE. Returns the
+// character's byte length and its code point.
+static s32 consoleCell(const char* text, char* symbol, u32* codepoint)
 {
-    u32 codepoint = 0;
-    const s32 length = tic_font_utf8_next(text, 4, &codepoint);
+    u32 code = 0;
+    const s32 length = tic_font_utf8_next(text, 4, &code);
 
-    if(codepoint == '\n')
+    if(code == '\n')
         *symbol = '\n';
-    else if(codepoint < 0x20 || codepoint == 0x7F || codepoint == 0xFE0E || codepoint == 0xFE0F)
+    else if(code < 0x20 || code == 0x7F || code == 0xFE0E || code == 0xFE0F)
         *symbol = ' ';
-    else if(codepoint < 0x80)
-        *symbol = (char)codepoint;
+    else if(code < 0x80)
+        *symbol = (char)code;
     else
     {
-        const u8 slot = tic_font_slot(codepoint);
-        *symbol = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+        const u8 slot = tic_font_slot(code);
+        *symbol = slot == TIC_FONT_SLOT_NONE ? '?' : (char)(slot ? slot : CONSOLE_CELL_LINE);
     }
 
+    *codepoint = code;
     return length;
 }
 
@@ -618,18 +623,19 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
     for(const char* ptr = text; *ptr;)
     {
         char symbol = 0;
-        const s32 length = consoleCell(ptr, &symbol);
+        u32 codepoint = 0;
+        const s32 length = consoleCell(ptr, &symbol, &codepoint);
 
         scrollConsole(console);
 
-        if(symbol == '\n')
+        if(codepoint == '\n')
         {
             nextLine(console);
             inRun = false;
         }
         else
         {
-            if(iswrap(symbol))
+            if(iswrap(symbol, codepoint))
                 inRun = false;
             else
             {
@@ -641,9 +647,10 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     while(*cur)
                     {
                         char cell = 0;
-                        const s32 cellLength = consoleCell(cur, &cell);
+                        u32 code = 0;
+                        const s32 cellLength = consoleCell(cur, &cell, &code);
 
-                        if(iswrap(cell))
+                        if(iswrap(cell, code))
                             break;
 
                         run++;
@@ -662,9 +669,10 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     while(*cur && len > 0)
                     {
                         char cell = 0;
-                        const s32 cellLength = consoleCell(cur, &cell);
+                        u32 code = 0;
+                        const s32 cellLength = consoleCell(cur, &cell, &code);
 
-                        if(iswrap(cell))
+                        if(iswrap(cell, code))
                             break;
 
                         len--;
@@ -689,7 +697,7 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     link->block = offset;
             }
 
-            setSymbol(console, symbol, iswrap(symbol) ? tic_color_dark_grey : color, offset);
+            setSymbol(console, symbol, iswrap(symbol, codepoint) ? tic_color_dark_grey : color, offset);
 
             console->cursor.pos.x++;
 
@@ -869,7 +877,9 @@ static void askCart(Console* console, const char* name, bool clear, void (*onAns
 static inline void drawChar(tic_mem* tic, char symbol, s32 x, s32 y, u8 color, bool alt)
 {
     char text[8] = {0};
-    const u32 codepoint = tic_font_codepoint((u8)symbol);
+    const u32 codepoint = (u8)symbol == CONSOLE_CELL_LINE
+                              ? 0x2500
+                              : tic_font_codepoint((u8)symbol);
 
     if(codepoint)
         tic_font_utf8_encode(codepoint, text);
@@ -891,7 +901,7 @@ static void drawCursor(Console* console)
 
     u8 symbol = console->input.text[console->input.pos];
 
-    // The end of the input is no cell; slot 0 of the collection is a line.
+    // The end of the input is the empty cell, not a glyph.
     if(!symbol)
         symbol = ' ';
 
@@ -4588,12 +4598,13 @@ static void printTable(Console* console, const char* text)
     for(const char* ptr = text; *ptr;)
     {
         char symbol = 0;
-        const s32 length = consoleCell(ptr, &symbol);
+        u32 codepoint = 0;
+        const s32 length = consoleCell(ptr, &symbol, &codepoint);
         ptr += length;
 
         scrollConsole(console);
 
-        if(symbol == '\n')
+        if(codepoint == '\n')
             nextLine(console);
         else
         {
@@ -5125,7 +5136,7 @@ static char* getSelectionText(Console* console)
                     *dst++ = (char)cell;
                 else
                 {
-                    const u32 codepoint = tic_font_codepoint(cell);
+                    const u32 codepoint = cell == CONSOLE_CELL_LINE ? 0x2500 : tic_font_codepoint(cell);
 
                     if(codepoint)
                         dst += tic_font_utf8_encode(codepoint, dst);
@@ -5176,6 +5187,41 @@ static void copyToClipboard(Console* console)
     }
 }
 
+// UTF-8 becomes the console's cells; controls are dropped, so a copied
+// command with a newline cannot run anything.
+static void insertUtf8Input(Console* console, const char* text)
+{
+    const s32 size = (s32)strlen(text);
+    char* cells = malloc(size + 1);
+
+    if(cells)
+    {
+        s32 n = 0;
+
+        for(s32 i = 0; i < size;)
+        {
+            u32 codepoint = 0;
+            i += tic_font_utf8_next(text + i, size - i, &codepoint);
+
+            if(codepoint < 0x20 || codepoint == 0x7F ||
+               codepoint == 0xFE0E || codepoint == 0xFE0F)
+                continue;
+
+            if(codepoint < 0x80)
+                cells[n++] = (char)codepoint;
+            else
+            {
+                const u8 slot = tic_font_slot(codepoint);
+                cells[n++] = slot == TIC_FONT_SLOT_NONE ? '?' : (char)(slot ? slot : CONSOLE_CELL_LINE);
+            }
+        }
+
+        cells[n] = 0;
+        insertInputText(console, cells);
+        free(cells);
+    }
+}
+
 static void copyFromClipboard(Console* console)
 {
     if(tic_sys_clipboard_has())
@@ -5184,38 +5230,7 @@ static void copyFromClipboard(Console* console)
 
         if(clipboard)
         {
-            // UTF-8 becomes the slot grid; controls are dropped, so a copied
-            // command with a newline cannot run anything.
-            const s32 size = (s32)strlen(clipboard);
-            char* cells = malloc(size + 1);
-
-            if(cells)
-            {
-                s32 n = 0;
-
-                for(s32 i = 0; i < size;)
-                {
-                    u32 codepoint = 0;
-                    i += tic_font_utf8_next(clipboard + i, size - i, &codepoint);
-
-                    if(codepoint < 0x20 || codepoint == 0x7F ||
-                       codepoint == 0xFE0E || codepoint == 0xFE0F)
-                        continue;
-
-                    if(codepoint < 0x80)
-                        cells[n++] = (char)codepoint;
-                    else
-                    {
-                        const u8 slot = tic_font_slot(codepoint);
-                        cells[n++] = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
-                    }
-                }
-
-                cells[n] = 0;
-                insertInputText(console, cells);
-                free(cells);
-            }
-
+            insertUtf8Input(console, clipboard);
             tic_sys_clipboard_free(clipboard);
         }
     }
@@ -5374,7 +5389,7 @@ static void processMouse(Console* console)
 
         if(text)
         {
-            insertInputText(console, text);
+            insertUtf8Input(console, text);
             tic_sys_clipboard_set(text);
             free(text);
         }

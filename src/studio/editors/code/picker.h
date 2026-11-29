@@ -61,6 +61,7 @@ typedef struct
 void picker_init(Picker*);
 void picker_open(Picker*);
 void picker_close(Picker*);
+void picker_hide(Picker*);
 bool picker_active(const Picker*);
 void picker_tick(Picker*);
 

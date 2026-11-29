@@ -30,6 +30,7 @@ const STEREO_VOLUME_PTR = cast(ubyte*)0x14000;
 const PERSISTENT_MEMORY_PTR = cast(ubyte*)0x14004;
 const SPRITE_FLAGS_PTR = cast(ubyte*)0x14404;
 const SYSTEM_FONT_PTR = cast(ubyte*)0x14604;
+const SYSTEM_FONT_ALT_PTR = cast(ubyte*)0x14EA4;
 const WASM_FREE_RAM_PTR = cast(ubyte*)0x18000;
 
 // These are bounded arrays.
@@ -50,7 +51,8 @@ ubyte[] SOUND_STATE() { return (cast(ubyte*)0x13FFC)[0..3]; }
 ubyte[] STEREO_VOLUME() { return (cast(ubyte*)0x14000)[0..3]; }
 ubyte[] PERSISTENT_MEMORY() { return (cast(ubyte*)0x14004)[0..1023]; }
 ubyte[] SPRITE_FLAGS() { return (cast(ubyte*)0x14404)[0..511]; }
-ubyte[] SYSTEM_FONT() { return (cast(ubyte*)0x14604)[0..2047]; }
+ubyte[] SYSTEM_FONT() { return (cast(ubyte*)0x14604)[0..2048]; }
+ubyte[] SYSTEM_FONT_ALT() { return (cast(ubyte*)0x14EA4)[0..2048]; }
 ubyte[] WASM_FREE_RAM() { return (cast(ubyte*)0x18000)[0..163839]; } // 160kb
 
 int btn(int id);

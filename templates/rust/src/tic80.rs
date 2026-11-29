@@ -30,6 +30,7 @@ pub const STEREO_VOLUME: *mut [u8; 4] = 0x14000 as *mut [u8; 4];
 pub const PERSISTENT_RAM: *mut [u8; 1024] = 0x14004 as *mut [u8; 1024];
 pub const SPRITE_FLAGS: *mut [u8; 512] = 0x14404 as *mut [u8; 512];
 pub const SYSTEM_FONT: *mut [u8; 2048] = 0x14604 as *mut [u8; 2048];
+pub const SYSTEM_FONT_ALT: *mut [u8; 2048] = 0x14EA4 as *mut [u8; 2048];
 
 // The functions in the sys module follow the signatures as given in wasm.c.
 // The wrapper functions are designed to be similar to the usual TIC-80 api.

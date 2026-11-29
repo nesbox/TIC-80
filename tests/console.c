@@ -985,6 +985,131 @@ static void testPasteControls(void)
     puts("paste controls ok");
 }
 
+// The line is a glyph of its own, while a cell of zero is the empty one: the
+// console keeps ─ under a cell no font slot uses and copies it back as UTF-8.
+static void testCellLine(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    console_trace(host->console, "a\xE2\x94\x80"
+                                 "b",
+                  tic_color_white);
+    assert(said(host, "a\xFF"
+                      "b"));
+
+    const s32 at = found(host, "a\xFF"
+                               "b");
+    assert(at >= 0);
+
+    host->console->select.start = host->console->text + at;
+    host->console->select.end = host->console->text + at + 3;
+
+    pressKey(host, tic_key_c, tic_key_ctrl);
+    hostTick(host);
+
+    assert(Clipboard && strcmp(Clipboard, "a\xE2\x94\x80"
+                                          "b") == 0);
+
+    // A paste maps the code point back to the same cell.
+    tic_sys_clipboard_set("a\xE2\x94\x80"
+                          "b");
+
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+
+    assert(host->console->input.pos == 3);
+    assert(host->console->input.text[0] == 'a');
+    assert((u8)host->console->input.text[1] == 0xFF);
+    assert(host->console->input.text[2] == 'b');
+    assert(host->console->input.text[3] == '\0');
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("cell line ok");
+}
+
+// A collection glyph whose cell byte is a control character stays a glyph:
+// ┼ is the newline byte but not a newline.
+static void testCellBoxJunction(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    console_trace(host->console, "c\xE2\x94\xBC"
+                                 "d",
+                  tic_color_white);
+    assert(said(host, "c\x0A"
+                      "d"));
+
+    const s32 at = found(host, "c\x0A"
+                               "d");
+    assert(at >= 0);
+
+    host->console->select.start = host->console->text + at;
+    host->console->select.end = host->console->text + at + 3;
+
+    pressKey(host, tic_key_c, tic_key_ctrl);
+    hostTick(host);
+
+    assert(Clipboard && strcmp(Clipboard, "c\xE2\x94\xBC"
+                                          "d") == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("cell box junction ok");
+}
+
+// The middle-click pastes the selection's text, not its UTF-8 bytes: the
+// console maps the code points back to cells.
+static void testMiddlePaste(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    console_trace(host->console, "\xE2\x94\x82"
+                                 "x",
+                  tic_color_white);
+
+    const s32 at = found(host, "\x01"
+                               "x");
+    assert(at >= 0);
+
+    host->console->select.start = host->console->text + at;
+    host->console->select.end = host->console->text + at + 2;
+
+    host->mouse[tic_mouse_middle].click = true;
+    hostTick(host);
+    memset(host->mouse, 0, sizeof host->mouse);
+
+    assert(host->console->input.pos == 2);
+    assert(host->console->input.text[0] == 0x01);
+    assert(host->console->input.text[1] == 'x');
+    assert(host->console->input.text[2] == '\0');
+    assert(Clipboard && strcmp(Clipboard, "\xE2\x94\x82"
+                                          "x") == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("middle paste ok");
+}
+
 static void testExportHelp(void)
 {
     Host* host = hostNew("export help smoke.md");
@@ -2303,6 +2428,9 @@ int main(void)
     testSelectionRowBreak();
     testUtf8Input();
     testPasteControls();
+    testCellLine();
+    testCellBoxJunction();
+    testMiddlePaste();
     testExportHelp();
     testErrorLink();
     testShelfLogin();

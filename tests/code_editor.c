@@ -651,10 +651,24 @@ static void testReplaceBackspace(void)
     idleFrames(1);
 
     snprintf(Code_.popup.text, sizeof Code_.popup.text, "a WITH:\xE2\x94\x82");
-    Code_.popup.offset = Code_.popup.text + 7;
+    Code_.popup.offset = Code_.popup.text + 1; // the suffix starts after "a"
 
     keyFrame(tic_key_backspace);
     assert(strcmp(Code_.popup.text, "a WITH:") == 0);
+
+    // An empty replacement: the suffix is not text to back over.
+    idleFrames(1);
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Code_.popup.text, "a WITH:") == 0);
+
+    // A find field too long for the suffix stays in find mode instead of
+    // writing past the field.
+    memset(Code_.popup.text, 'a', sizeof Code_.popup.text - 2);
+    Code_.popup.text[sizeof Code_.popup.text - 2] = '\0';
+    Code_.popup.offset = NULL;
+
+    keyFrame(tic_key_return);
+    assert(Code_.popup.offset == NULL);
 
     Code_.mode = TEXT_EDIT_MODE;
 
@@ -882,7 +896,54 @@ static void testPicker(void)
     assert(!picker_active(&Code_.picker));
     View.options.altFont = false;
 
+    // A popup mode replaces the map instead of leaving it active behind.
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+
+    codeFind(&Code_);
+
+    assert(Code_.mode == TEXT_FIND_MODE);
+    assert(!picker_active(&Code_.picker));
+
+    // The click that closes the map is the picker's: it must not reach the
+    // gutter under it and toggle a bookmark.
+    setup("x\n");
+    View.options.lineNumbers = true;
+    frame();
+
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + 2;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP;
+
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+
+    Mouse[tic_mouse_left] = (MouseState){.down = true, .click = true, .start = {2, 0}, .end = {2, 0}};
+    frame();
+    memset(Mouse, 0, sizeof Mouse);
+
+    assert(!Code_.picker.view.open);
+    assert(text_bookmark_note(&Code_.text, Code_.text.src, NULL) == NULL);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
     puts("picker ok");
+}
+
+// A layout that types with Alt keeps the character: ALT+C is text, not the map.
+static void testPickerAltText(void)
+{
+    setup("x\n");
+
+    press(Tic, tic_key_c);
+    alsoDown(Tic, tic_key_alt);
+    systemText = 'c';
+    systemTextOwned = true;
+    frame();
+
+    assert(!Code_.picker.view.open);
+    assert(strcmp(Tic->cart.code.data, "cx\n") == 0);
+
+    puts("picker alt text ok");
 }
 
 static u8 Screen[TIC80_WIDTH * TIC80_HEIGHT];
@@ -1790,6 +1851,7 @@ int main(void)
     testGutterMouse();
     testPopupDismiss();
     testPicker();
+    testPickerAltText();
     testReplaceBackspace();
     testAsks();
     testSyntax();

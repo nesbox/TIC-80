@@ -34,7 +34,7 @@ end
 -- Box glyphs join into a table when printed with fixed=true.
 local box = {"╔═╗", "║ ║", "╚═╝"}
 for r=1,#box do
-    print(box[r], 176, 64 + (r - 1) * 12, 5, true)
+    print(box[r], 176, 64 + (r - 1) * 7, 5, true)
 end
 
 function TIC()end
