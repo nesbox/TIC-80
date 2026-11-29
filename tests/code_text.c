@@ -5,7 +5,6 @@
  * cmake/tests.cmake; `ctest -R code-text` runs both.
  */
 #include "studio/editors/code/text.h"
-#include "fontmap.h"
 #include "script.h"
 
 #include <assert.h>
@@ -568,13 +567,14 @@ static void testUtf8(void)
     assert(text_next(HighOverlong) == HighOverlong + 1);
     assert(text_next(TooHigh) == TooHigh + 1);
 
-    // The loaded source is normalized: an invalid byte becomes U+FFFD.
+    // An invalid byte is the cart's own: the model keeps the bytes it was
+    // given instead of rewriting them to valid UTF-8.
     setup("\x80"
           "a");
-    assert(strcmp(Buffer, "\xEF\xBF\xBD"
+    assert(strcmp(Buffer, "\x80"
                           "a") == 0);
-    assert(text_next(Buffer) == Buffer + 3);
-    assert(text_columns(Buffer, Buffer + 4) == 2);
+    assert(text_next(Buffer) == Buffer + 1);
+    assert(text_columns(Buffer, Buffer + 2) == 2);
 
     // The last valid code point is one character.
     setup("\xF4\x8F\xBF\xBF");
@@ -608,9 +608,9 @@ static void testUtf8Syntax(void)
     puts("utf8 syntax ok");
 }
 
-// A source at the buffer's edge is cut between characters, not inside one:
-// the promise of valid UTF-8 holds at the limit too.
-static void testNormalizeEdge(void)
+// A source at the buffer's edge keeps every byte: binary long strings are
+// ordinary cart code, not text the model may rewrite.
+static void testRawSource(void)
 {
     text_free(&Text_);
     memset(Buffer, 0, sizeof Buffer);
@@ -618,25 +618,18 @@ static void testNormalizeEdge(void)
     const s32 size = TIC_CODE_SIZE - 1;
 
     memset(Buffer, 'A', size - 1);
-    Buffer[size - 1] = (char)0xFF; // becomes U+FFFD, three bytes
+    Buffer[size - 1] = (char)0xFF;
     Buffer[size] = '\0';
 
     text_init(&Text_, Buffer, Options, NULL, NULL);
 
-    // The replacement does not fit whole, so the cut drops it entirely.
-    assert(strlen(Buffer) == (size_t)(size - 1));
-    assert(Buffer[size - 1] == '\0');
+    assert(strlen(Buffer) == (size_t)size);
+    assert(Buffer[size - 1] == (char)0xFF);
     assert(Buffer[size - 2] == 'A');
-
-    for(s32 i = 0; Buffer[i];)
-    {
-        u32 codepoint = 0;
-        i += tic_font_utf8_next(Buffer + i, 4, &codepoint);
-        assert(codepoint != 0xFFFD);
-    }
+    assert(text_next(Buffer + size - 1) == Buffer + size);
 
     text_free(&Text_);
-    puts("normalize edge ok");
+    puts("raw source ok");
 }
 
 int main(void)
@@ -656,7 +649,7 @@ int main(void)
     testTrim();
     testUtf8();
     testUtf8Syntax();
-    testNormalizeEdge();
+    testRawSource();
 
     return 0;
 }

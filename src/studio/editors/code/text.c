@@ -122,67 +122,8 @@ char* text_pos_by_column(char* line, s32 column)
     return pos;
 }
 
-// The loaded code is valid UTF-8: invalid sequences become U+FFFD, so copy and
-// the project save open in an ordinary text editor.
-static void normalizeSource(char* buffer)
-{
-    const s32 size = (s32)strlen(buffer);
-    char* out = malloc((size_t)size * 3 + 1);
-
-    if(!out)
-        return;
-
-    s32 n = 0;
-
-    for(s32 i = 0; i < size;)
-    {
-        u32 codepoint = 0;
-        const s32 length = tic_font_utf8_next(buffer + i, size - i, &codepoint);
-
-        if(codepoint == 0xFFFD)
-        {
-            memcpy(out + n, "\xEF\xBF\xBD", 3);
-            n += 3;
-        }
-        else
-        {
-            memcpy(out + n, buffer + i, length);
-            n += length;
-        }
-
-        i += length;
-    }
-
-    out[n] = 0;
-
-    if(n < TIC_CODE_SIZE)
-        strcpy(buffer, out);
-    else
-    {
-        // The cut keeps whole code points: a split sequence is not UTF-8.
-        s32 keep = 0;
-
-        while(keep < n)
-        {
-            const s32 length = tic_font_utf8_length(out + keep);
-
-            if(keep + length >= TIC_CODE_SIZE)
-                break;
-
-            keep += length;
-        }
-
-        memcpy(buffer, out, keep);
-        buffer[keep] = 0;
-    }
-
-    free(out);
-}
-
 void text_init(Text* text, char* buffer, TextOptions options, bool (*historyEnabled)(void* host), void* host)
 {
-    normalizeSource(buffer);
-
     *text = (Text){
         .src = buffer,
         .state = calloc(TIC_CODE_SIZE, sizeof(CodeState)),
