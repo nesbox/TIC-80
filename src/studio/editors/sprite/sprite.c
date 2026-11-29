@@ -1950,13 +1950,56 @@ static void downSprite(Sprite* sprite)
 
 static void leftSprite(Sprite* sprite)
 {
-    if(sprite->spritePos.x > 0) sprite->spritePos.x--;
+    s32 step = sprite->canvasSize / TIC_SPRITESIZE;
+
+    if(sprite->spritePos.x > 0)
+        sprite->spritePos.x--;
+    else if(sprite->blit.pages > 1 && isIdle(sprite))
+    {
+        // walking off the edge carries the cursor to the page beside it
+        sprite->spritePos.x = TIC_SPRITESHEET_COLS - step;
+        selectViewportPage(sprite, (u8)((sprite->blit.page + sprite->blit.pages - 1) % sprite->blit.pages));
+    }
+
     updateIndex(sprite);
 }
 
 static void rightSprite(Sprite* sprite)
 {
-    if((sprite->spritePos.x + sprite->canvasSize / TIC_SPRITESIZE) < TIC_SPRITESHEET_COLS) sprite->spritePos.x++;
+    s32 step = sprite->canvasSize / TIC_SPRITESIZE;
+
+    if((sprite->spritePos.x + step) < TIC_SPRITESHEET_COLS)
+        sprite->spritePos.x++;
+    else if(sprite->blit.pages > 1 && isIdle(sprite))
+    {
+        sprite->spritePos.x = 0;
+        selectViewportPage(sprite, (u8)((sprite->blit.page + 1) % sprite->blit.pages));
+    }
+
+    updateIndex(sprite);
+}
+
+static void homeSprite(Sprite* sprite)
+{
+    sprite->spritePos.x = 0;
+    updateIndex(sprite);
+}
+
+static void endSprite(Sprite* sprite)
+{
+    sprite->spritePos.x = (u16)(TIC_SPRITESHEET_COLS - sprite->canvasSize / TIC_SPRITESIZE);
+    updateIndex(sprite);
+}
+
+static void pageUpSprite(Sprite* sprite)
+{
+    sprite->spritePos.y = 0;
+    updateIndex(sprite);
+}
+
+static void pageDownSprite(Sprite* sprite)
+{
+    sprite->spritePos.y = (u16)(TIC_SPRITESHEET_COLS - sprite->canvasSize / TIC_SPRITESIZE);
     updateIndex(sprite);
 }
 
@@ -2247,6 +2290,14 @@ static void processKeyboard(Sprite* sprite)
                     leftSprite(sprite);
                 else if(keyPressed(sprite, tic_key_right))
                     rightSprite(sprite);
+                else if(keyPressed(sprite, tic_key_home))
+                    homeSprite(sprite);
+                else if(keyPressed(sprite, tic_key_end))
+                    endSprite(sprite);
+                else if(keyPressed(sprite, tic_key_pageup))
+                    pageUpSprite(sprite);
+                else if(keyPressed(sprite, tic_key_pagedown))
+                    pageDownSprite(sprite);
                 else if(keyPressed(sprite, tic_key_delete))
                     deleteSprite(sprite);
                 else if(keyPressed(sprite, tic_key_tab))
