@@ -667,6 +667,144 @@ static void testSheetPages(void)
     puts("sheet pages ok");
 }
 
+static void testSheetEdgeWalk(void)
+{
+    setup();
+
+    spriteSetBpp(&Sprite_, tic_bpp_2);
+    assert(Sprite_.blit.pages == 2);
+
+    // Right at the page's right edge lands on the next page's first sprite.
+    Sprite_.spritePos = (tic_point){TIC_SPRITESHEET_COLS - 1, 3};
+    noMouse();
+    press(tic_key_right);
+    frame();
+    assert(Sprite_.blit.page == 1);
+    assert(Sprite_.spritePos.x == 0);
+    assert(Sprite_.spritePos.y == 3);
+
+    // The page animation has to finish before the next step.
+    for(s32 i = 0; i < 10; i++)
+    {
+        noMouse();
+        press(tic_key_unknown);
+        frame();
+    }
+
+    // Left at the page's left edge lands on the previous page's last sprite.
+    press(tic_key_left);
+    frame();
+    assert(Sprite_.blit.page == 0);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+    assert(Sprite_.spritePos.y == 3);
+
+    // A canvas leaves the page whole: the edge is where it still fits.
+    setup();
+    spriteSetBpp(&Sprite_, tic_bpp_2);
+    spriteSetSize(&Sprite_, TIC_SPRITESIZE * 2);
+    Sprite_.spritePos = (tic_point){TIC_SPRITESHEET_COLS - 2, 0};
+    noMouse();
+    press(tic_key_right);
+    frame();
+    assert(Sprite_.blit.page == 1);
+    assert(Sprite_.spritePos.x == 0);
+
+    // Walking back lands where the whole canvas still fits on the page.
+    for(s32 i = 0; i < 10; i++)
+    {
+        noMouse();
+        press(tic_key_unknown);
+        frame();
+    }
+
+    press(tic_key_left);
+    frame();
+    assert(Sprite_.blit.page == 0);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 2);
+
+    // 1bpp has four pages; the edge wraps both ways.
+    setup();
+    spriteSetBpp(&Sprite_, tic_bpp_1);
+    assert(Sprite_.blit.pages == 4);
+    Sprite_.spritePos = (tic_point){0, 4};
+    noMouse();
+    press(tic_key_left);
+    frame();
+    assert(Sprite_.blit.page == 3);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+
+    for(s32 i = 0; i < 10; i++)
+    {
+        noMouse();
+        press(tic_key_unknown);
+        frame();
+    }
+
+    press(tic_key_right);
+    frame();
+    assert(Sprite_.blit.page == 0);
+    assert(Sprite_.spritePos.x == 0);
+
+    // 4bpp has a single page, so the edge still stops the cursor.
+    setup();
+    Sprite_.spritePos = (tic_point){TIC_SPRITESHEET_COLS - 1, 0};
+    noMouse();
+    press(tic_key_right);
+    frame();
+    assert(Sprite_.blit.page == 0);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+
+    puts("sheet edge walk ok");
+}
+
+static void testSheetKeys(void)
+{
+    setup();
+
+    Sprite_.spritePos = (tic_point){5, 5};
+
+    noMouse();
+    press(tic_key_home);
+    frame();
+    assert(Sprite_.spritePos.x == 0);
+    assert(Sprite_.spritePos.y == 5);
+
+    noMouse();
+    press(tic_key_end);
+    frame();
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+    assert(Sprite_.spritePos.y == 5);
+
+    noMouse();
+    press(tic_key_pageup);
+    frame();
+    assert(Sprite_.spritePos.y == 0);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+
+    noMouse();
+    press(tic_key_pagedown);
+    frame();
+    assert(Sprite_.spritePos.y == TIC_SPRITESHEET_COLS - 1);
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 1);
+
+    // A bigger canvas ends where the whole canvas still fits.
+    spriteSetSize(&Sprite_, TIC_SPRITESIZE * 2);
+    Sprite_.spritePos = (tic_point){1, 2};
+
+    noMouse();
+    press(tic_key_end);
+    frame();
+    assert(Sprite_.spritePos.x == TIC_SPRITESHEET_COLS - 2);
+    assert(Sprite_.spritePos.y == 2);
+
+    noMouse();
+    press(tic_key_pagedown);
+    frame();
+    assert(Sprite_.spritePos.y == TIC_SPRITESHEET_COLS - 2);
+
+    puts("sheet keys ok");
+}
+
 static void testCtrlRightPick(void)
 {
     setup();
@@ -1079,6 +1217,8 @@ int main(void)
     testBrushMarker();
     testCanvasJump();
     testSheetPages();
+    testSheetEdgeWalk();
+    testSheetKeys();
     testCtrlRightPick();
     testSelectionClipboard();
     testSelectionFlip();
