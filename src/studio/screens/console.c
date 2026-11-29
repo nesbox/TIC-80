@@ -39,6 +39,7 @@
 #include "retro_endianness.h"
 #include "runtime_versions.h"
 #include "script.h"
+#include "fontmap.h"
 
 #if defined(TIC80_PRO)
 #include "studio/project.h"
@@ -216,6 +217,11 @@ static const struct HotkeysRowCodeEditor
         {"CTRL+TAB", "Indent line."},
         {"CTRL+SHIFT+TAB", "Unindent line."},
         {"CTRL+/", "Comment/Uncomment line."},
+        {"ALT+C", "Open the character map."},
+        {
+            "UTF-8",
+            "The editor and console show one glyph per character. print() takes UTF-8 in every language; ALT+C inserts the character.",
+        },
         {"RIGHT CLICK", "Drag."},
         {"SCROLL WHEEL", "Vertical scrolling."},
         {"SHIFT+SCROLL WHEEL", "Horizontal scrolling."},
@@ -574,6 +580,28 @@ static bool iswrap(char sym)
     return isspace((u8)sym);
 }
 
+// The glyph slot of a code point: ASCII stays itself, a mapped character its
+// slot, an unknown one '?'. Returns the character's byte length.
+static s32 consoleCell(const char* text, char* symbol)
+{
+    u32 codepoint = 0;
+    const s32 length = tic_font_utf8_next(text, 4, &codepoint);
+
+    if(codepoint == '\n')
+        *symbol = '\n';
+    else if(codepoint < 0x20 || codepoint == 0x7F || codepoint == 0xFE0E || codepoint == 0xFE0F)
+        *symbol = ' ';
+    else if(codepoint < 0x80)
+        *symbol = (char)codepoint;
+    else
+    {
+        const u8 slot = tic_font_slot(codepoint);
+        *symbol = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+    }
+
+    return length;
+}
+
 static void consolePrintOffset(Console* console, const char* text, u8 color, s32 wrapLineOffset)
 {
 #ifndef BAREMETALPI
@@ -587,9 +615,10 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
     bool inRun = false;
     bool longRun = false;
 
-    for(const char* ptr = text; *ptr; ptr++)
+    for(const char* ptr = text; *ptr;)
     {
-        char symbol = *ptr;
+        char symbol = 0;
+        const s32 length = consoleCell(ptr, &symbol);
 
         scrollConsole(console);
 
@@ -609,8 +638,17 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     const char* cur = ptr;
                     s32 run = 0;
 
-                    while(*cur && !iswrap(*cur++))
+                    while(*cur)
+                    {
+                        char cell = 0;
+                        const s32 cellLength = consoleCell(cur, &cell);
+
+                        if(iswrap(cell))
+                            break;
+
                         run++;
+                        cur += cellLength;
+                    }
 
                     longRun = run >= CONSOLE_BUFFER_WIDTH;
                     inRun = true;
@@ -621,8 +659,17 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     const char* cur = ptr;
                     s32 len = CONSOLE_BUFFER_WIDTH;
 
-                    while(*cur && !iswrap(*cur++))
+                    while(*cur && len > 0)
+                    {
+                        char cell = 0;
+                        const s32 cellLength = consoleCell(cur, &cell);
+
+                        if(iswrap(cell))
+                            break;
+
                         len--;
+                        cur += cellLength;
+                    }
 
                     if(len > 0 && len <= console->cursor.pos.x)
                     {
@@ -652,6 +699,8 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                 console->cursor.pos.x = wrapLineOffset;
             }
         }
+
+        ptr += length;
     }
 
     console->input.text = console->text + cursorOffset(console);
@@ -816,9 +865,18 @@ static void askCart(Console* console, const char* name, bool clear, void (*onAns
     console->onAnswer = onAnswer;
 }
 
+// The console's cells are glyph slots; print takes the character a slot draws.
 static inline void drawChar(tic_mem* tic, char symbol, s32 x, s32 y, u8 color, bool alt)
 {
-    tic_api_print(tic, (char[]){symbol, '\0'}, x, y, color, true, 1, alt);
+    char text[8] = {0};
+    const u32 codepoint = tic_font_codepoint((u8)symbol);
+
+    if(codepoint)
+        tic_font_utf8_encode(codepoint, text);
+    else
+        text[0] = '?';
+
+    tic_api_print(tic, text, x, y, color, true, 1, alt);
 }
 
 static void drawCursor(Console* console)
@@ -832,6 +890,10 @@ static void drawCursor(Console* console)
     pos.y *= STUDIO_TEXT_HEIGHT;
 
     u8 symbol = console->input.text[console->input.pos];
+
+    // The end of the input is no cell; slot 0 of the collection is a line.
+    if(!symbol)
+        symbol = ' ';
 
     bool inverse = console->cursor.delay || console->tickCounter % CONSOLE_CURSOR_BLINK_PERIOD < CONSOLE_CURSOR_BLINK_PERIOD / 2;
 
@@ -3911,12 +3973,12 @@ static const RamRow RamRows[] =
         {offsetof(tic_ram, stereo), "STEREO VOLUME"},
         {offsetof(tic_ram, persistent), "PERSISTENT MEMORY"},
         {offsetof(tic_ram, flags), "SPRITE FLAGS"},
-        {offsetof(tic_ram, font.regular), "FONT"},
-        {offsetof(tic_ram, font.regular.params), "FONT PARAMS"},
-        {offsetof(tic_ram, font.alt), "ALT FONT"},
-        {offsetof(tic_ram, font.alt.params), "ALT FONT PARAMS"},
+        {offsetof(tic_ram, font), "FONT"},
+        {offsetof(tic_ram, font.params), "FONT PARAMS"},
         {offsetof(tic_ram, mapping), "BUTTONS MAPPING"},
         {offsetof(tic_ram, pcm), "PCM SAMPLES"},
+        {offsetof(tic_ram, fontAlt), "ALT FONT"},
+        {offsetof(tic_ram, fontAlt.params), "ALT FONT PARAMS"},
         {offsetof(tic_ram, free), "** RESERVED **"},
         {TIC_RAM_SIZE, ""},
 };
@@ -4035,19 +4097,53 @@ static const KeyRow KeyRows[] =
         {94, "NUMPERIOD"},
 };
 
+// The RAM/VRAM tables share one 37-column layout: 7 / 19 / 7, a cell a glyph.
+// The pieces are the collection's double-line characters, so the source shows
+// the table; the cells are 11-21.
+static char* boxRepeat(char* ptr, const char* piece, s32 count)
+{
+    const size_t size = strlen(piece);
+
+    while(count--)
+    {
+        memcpy(ptr, piece, size);
+        ptr += size;
+    }
+
+    return ptr;
+}
+
+static char* boxRule(char* ptr, const char* left, const char* fill, const char* join, const char* right)
+{
+    ptr = boxRepeat(ptr, left, 1);
+    ptr = boxRepeat(ptr, fill, 7);
+    ptr = boxRepeat(ptr, join, 1);
+    ptr = boxRepeat(ptr, fill, 19);
+    ptr = boxRepeat(ptr, join, 1);
+    ptr = boxRepeat(ptr, fill, 7);
+    return boxRepeat(ptr, right, 1);
+}
+
 static s32 createRamTable(char* buf)
 {
     char* ptr = buf;
-    ptr += sprintf(ptr, "\n+-----------------------------------+"
-                        "\n|           96KB RAM LAYOUT         |"
-                        "\n+-------+-------------------+-------+"
-                        "\n| ADDR  | INFO              | BYTES |"
-                        "\n+-------+-------------------+-------+");
+
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╔", "═", "═", "╗");
+    ptr += sprintf(ptr, "\n║           96KB RAM LAYOUT         ║");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╠", "═", "╦", "╣");
+    ptr += sprintf(ptr, "\n║ ADDR  ║ INFO              ║ BYTES ║");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╠", "═", "╬", "╣");
 
     for(const RamRow *row = RamRows, *end = row + COUNT_OF(RamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n| %05X | %-17s | %-5i |", row->addr, row->info, (row + 1)->addr - row->addr);
+        ptr += sprintf(ptr, "\n║ %05X ║ %-17s ║ %-5i ║", row->addr, row->info, (row + 1)->addr - row->addr);
 
-    ptr += sprintf(ptr, "\n+-------+-------------------+-------+\n");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╚", "═", "╩", "╝");
+    *ptr++ = '\n';
+    *ptr = '\0';
 
     return (s32)(ptr - buf);
 }
@@ -4055,16 +4151,23 @@ static s32 createRamTable(char* buf)
 static s32 createVRamTable(char* buf)
 {
     char* ptr = buf;
-    ptr += sprintf(ptr, "\n+-----------------------------------+"
-                        "\n|          16KB VRAM LAYOUT         |"
-                        "\n+-------+-------------------+-------+"
-                        "\n| ADDR  | INFO              | BYTES |"
-                        "\n+-------+-------------------+-------+");
+
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╔", "═", "═", "╗");
+    ptr += sprintf(ptr, "\n║          16KB VRAM LAYOUT         ║");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╠", "═", "╦", "╣");
+    ptr += sprintf(ptr, "\n║ ADDR  ║ INFO              ║ BYTES ║");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╠", "═", "╬", "╣");
 
     for(const RamRow *row = VRamRows, *end = row + COUNT_OF(VRamRows) - 1; row < end; row++)
-        ptr += sprintf(ptr, "\n| %05X | %-17s | %-5i |", row->addr, row->info, (row + 1)->addr - row->addr);
+        ptr += sprintf(ptr, "\n║ %05X ║ %-17s ║ %-5i ║", row->addr, row->info, (row + 1)->addr - row->addr);
 
-    ptr += sprintf(ptr, "\n+-------+-------------------+-------+\n");
+    *ptr++ = '\n';
+    ptr = boxRule(ptr, "╚", "═", "╩", "╝");
+    *ptr++ = '\n';
+    *ptr = '\0';
 
     return (s32)(ptr - buf);
 }
@@ -4482,9 +4585,11 @@ static void printTable(Console* console, const char* text)
     printf("%s", text);
 #endif
 
-    for(const char *textPointer = text, *endText = textPointer + strlen(text); textPointer != endText;)
+    for(const char* ptr = text; *ptr;)
     {
-        char symbol = *textPointer++;
+        char symbol = 0;
+        const s32 length = consoleCell(ptr, &symbol);
+        ptr += length;
 
         scrollConsole(console);
 
@@ -4492,18 +4597,11 @@ static void printTable(Console* console, const char* text)
             nextLine(console);
         else
         {
-            u8 color = 0;
+            u8 color = CONSOLE_FRONT_TEXT_COLOR;
 
-            switch(symbol)
-            {
-                case '+':
-                case '|':
-                case '-':
-                    color = tic_color_dark_grey;
-                    break;
-                default:
-                    color = CONSOLE_FRONT_TEXT_COLOR;
-            }
+            // The collection's double-line box cells.
+            if(symbol >= 11 && symbol <= 21)
+                color = tic_color_dark_grey;
 
             setSymbol(console, symbol, color, cursorOffset(console));
 
@@ -4534,7 +4632,7 @@ static const char* getLangRuntimeVersion(const tic_script* script)
 
 static void onHelp_vram(Console* console)
 {
-    char buf[1024];
+    char buf[2048];
     createVRamTable(buf);
     printTable(console, buf);
 }
@@ -5005,7 +5103,9 @@ static char* getSelectionText(Console* console)
     s32 size = (s32)(end - start);
     if(size)
     {
-        size += size / CONSOLE_BUFFER_WIDTH + 1;
+        // A cell is at most four UTF-8 bytes, and every row boundary crossed
+        // brings a newline.
+        size = size * 4 + (size + CONSOLE_BUFFER_WIDTH - 1) / CONSOLE_BUFFER_WIDTH + 1;
         char* clipboard = malloc(size);
         memset(clipboard, 0, size);
         char* dst = clipboard;
@@ -5018,7 +5118,21 @@ static char* getSelectionText(Console* console)
                 *dst++ = '\n';
 
             if(*ptr)
-                *dst++ = *ptr;
+            {
+                const u8 cell = (u8)*ptr;
+
+                if(cell >= 0x20 && cell < 0x7F)
+                    *dst++ = (char)cell;
+                else
+                {
+                    const u32 codepoint = tic_font_codepoint(cell);
+
+                    if(codepoint)
+                        dst += tic_font_utf8_encode(codepoint, dst);
+                    else
+                        *dst++ = '?';
+                }
+            }
         }
 
         return clipboard;
@@ -5070,15 +5184,37 @@ static void copyFromClipboard(Console* console)
 
         if(clipboard)
         {
-            char* text = strdup(clipboard);
+            // UTF-8 becomes the slot grid; controls are dropped, so a copied
+            // command with a newline cannot run anything.
+            const s32 size = (s32)strlen(clipboard);
+            char* cells = malloc(size + 1);
 
-            char* dst = text;
-            for(const char* src = clipboard; *src; src++)
-                if(isprint((u8)(*src)))
-                    *dst++ = *src;
+            if(cells)
+            {
+                s32 n = 0;
 
-            insertInputText(console, text);
-            free(text);
+                for(s32 i = 0; i < size;)
+                {
+                    u32 codepoint = 0;
+                    i += tic_font_utf8_next(clipboard + i, size - i, &codepoint);
+
+                    if(codepoint < 0x20 || codepoint == 0x7F ||
+                       codepoint == 0xFE0E || codepoint == 0xFE0F)
+                        continue;
+
+                    if(codepoint < 0x80)
+                        cells[n++] = (char)codepoint;
+                    else
+                    {
+                        const u8 slot = tic_font_slot(codepoint);
+                        cells[n++] = slot == TIC_FONT_SLOT_NONE ? '?' : (char)slot;
+                    }
+                }
+
+                cells[n] = 0;
+                insertInputText(console, cells);
+                free(cells);
+            }
 
             tic_sys_clipboard_free(clipboard);
         }

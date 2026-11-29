@@ -156,6 +156,20 @@ static void testTextTyped(tic_mem* tic)
     puts("typed text ok");
 }
 
+// The sokol layer keeps answering true with an empty character after the
+// queue's last one; the drain must end there, not spin on the empty answer.
+static void testFlushText(void)
+{
+    systemTextOwned = true;
+    systemText = 'x';
+
+    keyboard_flush_text();
+
+    assert(systemText == '\0');
+    systemTextOwned = false;
+    puts("flush text ok");
+}
+
 static void testClipboard(tic_mem* tic)
 {
     press(tic, tic_key_c);
@@ -187,6 +201,7 @@ int main(void)
     testText(tic);
     testSystemText(tic);
     testTextTyped(tic);
+    testFlushText();
     testClipboard(tic);
 
     tic_core_close(tic);

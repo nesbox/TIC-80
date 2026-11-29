@@ -33,7 +33,8 @@
 // ---------------------------
 
 // Keyboard key codes.
-enum KEYCODES {
+enum KEYCODES
+{
     KEY_NULL,
     KEY_A,
     KEY_B,
@@ -140,10 +141,11 @@ enum BUTTON_CODES
 };
 
 // Video RAM.
-typedef struct {
+typedef struct
+{
     uint8_t SCREEN[WIDTH * HEIGHT * BPP / 8];
-    uint8_t PALETTE[48]; // 16 colors.
-    uint8_t PALETTE_MAP[8]; // 16 indices.
+    uint8_t PALETTE[48];                       // 16 colors.
+    uint8_t PALETTE_MAP[8];                    // 16 indices.
     uint8_t BORDER_COLOR_AND_OVR_TRANSPARENCY; // Bank 0 is border color, bank 1 is OVR transparency.
     int8_t SCREEN_OFFSET_X;
     int8_t SCREEN_OFFSET_Y;
@@ -153,10 +155,15 @@ typedef struct {
 } VRAM;
 
 // Mouse data.
-typedef struct {
-    int16_t x; int16_t y;
-    int8_t scrollx; int8_t scrolly;
-    bool left; bool middle; bool right;
+typedef struct
+{
+    int16_t x;
+    int16_t y;
+    int8_t scrollx;
+    int8_t scrolly;
+    bool left;
+    bool middle;
+    bool right;
 } Mouse;
 
 // ---------------------------
@@ -181,6 +188,7 @@ uint8_t* STEREO_VOLUME = (uint8_t*)0x14000;
 uint8_t* PERSISTENT_MEMORY = (uint8_t*)0x14004;
 uint8_t* SPRITE_FLAGS = (uint8_t*)0x14404;
 uint8_t* SYSTEM_FONT = (uint8_t*)0x14604;
+uint8_t* SYSTEM_FONT_ALT = (uint8_t*)0x14EA4;
 uint8_t* WASM_FREE_RAM = (uint8_t*)0x18000; // 160kb
 
 // ---------------------------
@@ -204,6 +212,7 @@ const uint32_t STEREO_VOLUME_SIZE = 4;
 const uint32_t PERSISTENT_MEMORY_SIZE = 1024;
 const uint32_t SPRITE_FLAGS_SIZE = 512;
 const uint32_t SYSTEM_FONT_SIZE = 2048;
+const uint32_t SYSTEM_FONT_ALT_SIZE = 2048;
 const uint32_t WASM_FREE_RAM_SIZE = 163840; // 160kb
 
 // ---------------------------

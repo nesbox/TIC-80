@@ -27,6 +27,7 @@ set(TIC80_TANMATSU_CORE_SRCS
     ${TIC80_SRC}/tic.c
     ${TIC80_SRC}/cart.c
     ${TIC80_SRC}/tools.c
+    ${TIC80_SRC}/fontmap.c
     ${TIC80_SRC}/zip.c
     ${TIC80_SRC}/tilesheet.c
     ${TIC80_SRC}/script.c
@@ -55,6 +56,7 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/editors/code/find.c
     ${TIC80_SRC}/studio/editors/code/vi.c
     ${TIC80_SRC}/studio/editors/code/minimap.c
+    ${TIC80_SRC}/studio/editors/code/picker.c
     ${TIC80_SRC}/studio/editors/code/code.c
     ${TIC80_SRC}/studio/editors/sprite/sprite.c
     ${TIC80_SRC}/studio/editors/map/map.c

@@ -207,6 +207,25 @@ static void testSearch(void)
     assert(code_search_up(Buffer, Buffer + 4, "foo") == Buffer);
     assert(code_search_up(Buffer, Buffer + 11, "baz") == NULL);
 
+    // A match after a UTF-8 character is its lead byte, on a boundary: the
+    // search steps bytes and never invents a position inside a sequence.
+    setup("a"
+          "\xE2\x94\x82"
+          "foo"
+          "\xE2\x94\x82"
+          "bar");
+
+    const char* afterBox = code_search_down(Buffer, Buffer, "foo");
+    assert(afterBox == Buffer + 4);
+    assert(text_snap(Buffer, afterBox) == afterBox);
+
+    const char* bar = code_search_down(Buffer, afterBox, "bar");
+    assert(bar == Buffer + 10);
+    assert(text_snap(Buffer, bar) == bar);
+
+    const char* back = code_search_up(Buffer, Buffer + strlen(Buffer), "bar");
+    assert(back == bar);
+
     puts("search ok");
 }
 

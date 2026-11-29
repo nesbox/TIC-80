@@ -9,6 +9,7 @@
 #include "studio/fs.h"
 #include "studio/fsmount.h"
 #include "core/core.h"
+#include "fontmap.h"
 #include "tools.h"
 #include <assert.h>
 #include <stdio.h>
@@ -17,7 +18,9 @@
 #include <unistd.h>
 
 // The platform the console and the modules under it reach for: nothing opens,
-// the keyboard types nothing and the clipboard is empty.
+// the keyboard types nothing, and the clipboard is the test's own.
+static char* Clipboard;
+
 void tic_sys_open_path(const char* path)
 {
 }
@@ -30,17 +33,20 @@ bool tic_sys_keyboard_text(char* text)
 }
 void tic_sys_clipboard_set(const char* text)
 {
+    free(Clipboard);
+    Clipboard = text ? strdup(text) : NULL;
 }
 bool tic_sys_clipboard_has()
 {
-    return false;
+    return Clipboard != NULL;
 }
 char* tic_sys_clipboard_get()
 {
-    return NULL;
+    return Clipboard ? strdup(Clipboard) : NULL;
 }
 void tic_sys_clipboard_free(const char* text)
 {
+    free((void*)text);
 }
 
 // The test's network, where net.c's own no-network shape would be: a request
@@ -258,6 +264,18 @@ static bool said(Host* host, const char* text)
             return true;
 
     return false;
+}
+
+// The buffer offset of `text`, or -1.
+static s32 found(Host* host, const char* text)
+{
+    const s32 len = (s32)strlen(text);
+
+    for(s32 i = 0; i + len <= ConsoleSpan; i++)
+        if(memcmp(host->console->text + i, text, len) == 0)
+            return i;
+
+    return -1;
 }
 
 // The console's non-blank rows from the one holding `from`, trailing blanks
@@ -712,6 +730,259 @@ static void testHelpFill(void)
     assert(!said(host, "$FILL_PATTERNS$"));
 
     hostFree(host);
+}
+
+// The RAM and VRAM layouts draw with the extended box bytes, one byte a
+// glyph: the rules are 37 cells wide, so the sizes the rows report stay put.
+static void assertTablePrompt(Host* host)
+{
+    const char* bottom = "\x0F"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x14"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x14"
+                         "\x0B\x0B\x0B\x0B\x0B\x0B\x0B"
+                         "\x10";
+    s32 at = found(host, bottom);
+    assert(at >= 0);
+
+    const char* buffer = host->console->text;
+    s32 i = at - at % ConsoleRow + ConsoleRow;
+
+    for(; i < ConsoleSpan && buffer[i] != '>'; i++)
+        assert(buffer[i] == '\0' || buffer[i] == ' ');
+
+    assert(i < ConsoleSpan);
+    assert(host->console->input.text == buffer + i + 1);
+}
+
+static void testHelpRam(void)
+{
+    Host* host = hostNew("help ram");
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+
+    assert(said(host, "\x0D\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x0E"));
+
+    const s32 rule = found(host, "\x0D\x0B");
+    assert(rule >= 0 && host->console->color[rule] == tic_color_dark_grey);
+    assert(said(host, "\x11\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x13"));
+    assert(said(host, "\x11\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x15"));
+    assert(said(host, "\x0C ADDR  \x0C INFO              \x0C BYTES \x0C"));
+    assert(said(host, "\x0C 14604 \x0C FONT"));
+    assert(said(host, "\x0C 14EA4 \x0C ALT FONT"));
+    assert(!said(host, "+-----------------------------------+"));
+    assertTablePrompt(host);
+
+    hostFree(host);
+
+    host = hostNew("help vram");
+    ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+
+    assert(said(host, "\x0C          16KB VRAM LAYOUT         \x0C"));
+    assert(said(host, "\x0C 00000 \x0C SCREEN"));
+    assert(!said(host, "+-------+-------------------+-------+"));
+    assertTablePrompt(host);
+
+    hostFree(host);
+}
+
+static bool validUtf8(const char* text)
+{
+    for(s32 i = 0; text[i];)
+    {
+        u32 codepoint = 0;
+        const s32 length = tic_font_utf8_next(text + i, 4, &codepoint);
+
+        if(codepoint == 0xFFFD)
+            return false;
+
+        i += length;
+    }
+
+    return true;
+}
+
+static void pressKey(Host* host, tic_key key, tic_key mod)
+{
+    memset(&host->tic->ram->input.keyboard, 0, sizeof host->tic->ram->input.keyboard);
+    host->tic->ram->input.keyboard.keys[0] = key;
+
+    if(mod)
+        host->tic->ram->input.keyboard.keys[1] = mod;
+}
+
+// The RAM table copies as a UTF-8 document: every box byte becomes its code
+// point, and the bottom rule is its last line.
+static void testHelpRamCopy(void)
+{
+    Host* host = hostNew("help ram");
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+    hostTick(host);
+
+    const s32 top = found(host, "\x0D\x0B");
+    const s32 bottom = found(host, "\x0F\x0B\x0B\x0B\x0B\x0B\x0B\x0B\x14");
+    assert(top >= 0 && bottom > top);
+
+    host->console->select.start = host->console->text + top;
+    host->console->select.end = host->console->text + bottom + 37;
+
+    host->mouse[tic_mouse_middle].click = true;
+    hostTick(host);
+    memset(host->mouse, 0, sizeof host->mouse);
+
+    assert(Clipboard);
+    assert(validUtf8(Clipboard));
+    assert(strstr(Clipboard, "\xE2\x95\x94\xE2\x95\x90")); // ╔═
+    assert(strstr(Clipboard, "\xE2\x95\x91"));             // ║
+
+    const char* end = Clipboard + strlen(Clipboard);
+    const char* last = end;
+
+    while(last > Clipboard && last[-1] != '\n')
+        last--;
+
+    assert(strncmp(last, "\xE2\x95\x9A", 3) == 0);    // ╚
+    assert(strncmp(end - 3, "\xE2\x95\x9D", 3) == 0); // ╝
+    assert(end - last == 37 * 3);
+
+    // The console's own grid holds the same cells.
+    assert(host->console->text[top] == 0x0D);
+    assert(host->console->text[bottom] == 0x0F);
+    assert(host->console->text[bottom + 36] == 0x10);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("help ram copy ok");
+}
+
+// A selection that crosses a row boundary has room for the newline the copy
+// adds, even when both cells are four-byte glyphs.
+static void testSelectionRowBreak(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    char* buffer = host->console->text;
+    const s32 at = ConsoleRow - 1;
+
+    buffer[at] = (char)0xD5;     // the key, four UTF-8 bytes
+    buffer[at + 1] = (char)0xD6; // the coin, four too
+
+    host->console->select.start = buffer + at;
+    host->console->select.end = buffer + at + 2;
+
+    pressKey(host, tic_key_c, tic_key_ctrl);
+    hostTick(host);
+
+    assert(Clipboard);
+    assert(validUtf8(Clipboard));
+    assert(strcmp(Clipboard, "\xF0\x9F\x94\x91\n\xF0\x9F\xAA\x99") == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("selection row break ok");
+}
+
+// Printed UTF-8 takes one cell per code point; a paste maps it back to slots.
+static void testUtf8Input(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    console_trace(host->console, "cart "
+                                 "\xE2\x94\x82"
+                                 ".tic",
+                  tic_color_white);
+    assert(said(host, "\x01"
+                      ".tic"));
+    assert(!said(host, "\xE2\x94\x82"));
+
+    // The printed path copies back as the same UTF-8.
+    {
+        const s32 at = found(host, "cart \x01.tic");
+        assert(at >= 0);
+
+        host->console->select.start = host->console->text + at;
+        host->console->select.end = host->console->text + at + (s32)strlen("cart \x01.tic");
+
+        pressKey(host, tic_key_c, tic_key_ctrl);
+        hostTick(host);
+
+        assert(Clipboard && strcmp(Clipboard, "cart \xE2\x94\x82.tic") == 0);
+    }
+
+    tic_sys_clipboard_set("\xE2\x94\x82"
+                          "x");
+
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+
+    assert(host->console->input.pos == 2);
+    assert(host->console->input.text[0] == (char)0x01);
+    assert(host->console->input.text[1] == 'x');
+    assert(host->console->input.text[2] == '\0');
+    assert(promptAtInput(host));
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("utf8 input ok");
+}
+
+// A pasted command with a newline or a tab must not run or break the line.
+static void testPasteControls(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    tic_sys_clipboard_set("run\n");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+    assert(host->console->input.pos == 3);
+    assert(memcmp(host->console->input.text, "run", 3) == 0);
+    assert(host->console->input.text[3] == 0);
+
+    tic_sys_clipboard_set("a\tb");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+    assert(host->console->input.pos == 5);
+    assert(memcmp(host->console->input.text, "runab", 5) == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("paste controls ok");
 }
 
 static void testExportHelp(void)
@@ -2027,6 +2298,11 @@ int main(void)
     testExport(false);
     testHelpAlias();
     testHelpFill();
+    testHelpRam();
+    testHelpRamCopy();
+    testSelectionRowBreak();
+    testUtf8Input();
+    testPasteControls();
     testExportHelp();
     testErrorLink();
     testShelfLogin();
@@ -2055,7 +2331,7 @@ int main(void)
     testFakeLoad();
     testFakeSession();
 
-    puts("moves ok / confirm ok / load ok / save ok / config ok / export ok / replay ok / run / help fill / error link / fs ok");
+    puts("moves ok / confirm ok / load ok / save ok / config ok / export ok / replay ok / run / help fill / help ram / error link / fs ok");
 
     return 0;
 }

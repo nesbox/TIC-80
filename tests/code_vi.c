@@ -458,6 +458,26 @@ static void testAsks(tic_mem* tic)
     puts("asks ok");
 }
 
+// The ; and shift+; seek by code point: the box char under the cursor is the
+// target, and both hits are its whole sequences.
+static void testSeekUtf8(void)
+{
+    setup("\xE2\x94\x82"
+          "a"
+          "\xE2\x94\x82"
+          "\n");
+    assert(Text_.cursor.position == Buffer);
+
+    keyFrame(Tic, tic_key_semicolon);
+    assert(Text_.cursor.position == Buffer + 4);
+
+    releaseFrame(Tic);
+    modFrame(Tic, tic_key_shift, tic_key_semicolon);
+    assert(Text_.cursor.position == Buffer);
+
+    puts("seek utf8 ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -476,6 +496,7 @@ int main(void)
     testSeekEmptyLine(tic);
     testUndoRedo(tic);
     testAsks(tic);
+    testSeekUtf8();
 
     tic_core_close(tic);
 

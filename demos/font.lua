@@ -1,15 +1,41 @@
 -- title:  font
 -- author: Nesbox
--- desc:   example how to render font from the foreground sprites
+-- desc:   the system font's 160-character game collection in both faces
 -- script: lua
 -- input:  gamepad
 
 cls(12)
 local text="The quick brown fox\njumps over the lazy dog!"
 
-font(text,8,8,5)
-font(text,8,32,5,8,8,true)
-font(text,8,58,5,5,8,false,2)
+font(text,8,4,5)
+font(text,8,20,5,8,8,true)
+font(text,8,44,5,5,8,false,2)
+
+-- The collection in list order, 16 a row: the first 32 glyphs live in the
+-- font's control cells, the other 128 in the extension cells.
+local rows = {
+    "─│┌┐└┘├┤┬┴┼═║╔╗╚",
+    "╝╠╣╦╩╬╒╓╕╖╘╙╛╜╞╟",
+    "╡╢╤╥╧╨╪╫━┃┏┓┗┛┣┫",
+    "┳┻╋╭╮╯╰╴╵╶╷╱╲╳█▀",
+    "▄▌▐░▒▓▁▔▖▗▘▙▚▛▜▝",
+    "▞▟←↑→↓↔↕↖↗↘↙◄►▲▼",
+    "↺↻■□●○◆◇★☆♥♠♣♦♪♫",
+    "☺☻✓✗△▽🔑🪙💎💀🗡🛡🧪💣🔥💧",
+    "🌲🏠🚪📦📜🎮🔊⏱⚡☀☾☁⛰⚑👑⚒",
+    "⛏🏹🖱🔒±×÷≥≤≈≠∞°√²·",
+}
+
+for r=1,#rows do
+    print(rows[r], 4, 64 + (r - 1) * 7, 5, true)
+    print(rows[r], 104, 64 + (r - 1) * 7, 5, true, 1, true)
+end
+
+-- Box glyphs join into a table when printed with fixed=true.
+local box = {"╔═╗", "║ ║", "╚═╝"}
+for r=1,#box do
+    print(box[r], 176, 64 + (r - 1) * 12, 5, true)
+end
 
 function TIC()end
 

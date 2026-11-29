@@ -111,6 +111,18 @@ char keyboard_text(tic_mem* tic)
     return text;
 }
 
+void keyboard_flush_text(void)
+{
+    pendingText = '\0';
+
+    // sokol answers true with an empty character at the queue's end; SDL hands
+    // the frame's character back without consuming it, so the drain is bounded.
+    char text;
+    for(s32 count = 0; count < TIC80_KEY_BUFFER && tic_sys_keyboard_text(&text) && text; count++)
+    {
+    }
+}
+
 bool keyboard_text_typed(tic_mem* tic)
 {
     char text = keyboard_text(tic);

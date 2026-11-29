@@ -3,6 +3,7 @@
  * The line and ellipse families keep the original rasterizers as frozen
  * references; the picture is what must not move. */
 #include "core/core.h"
+#include "fontmap.h"
 #include "api.h"
 #include "tilesheet.h"
 #include "tools.h"
@@ -697,8 +698,9 @@ static tic_tilesheet refSheet(u8 segment)
     switch(segment)
     {
         case 0:
+            return tic_tilesheet_get(0, (u8*)&Tic->ram->font);
         case 1:
-            return tic_tilesheet_get(segment, (u8*)&Tic->ram->font);
+            return tic_tilesheet_get(1, (u8*)&Tic->ram->fontAlt);
         default:
             return tic_tilesheet_get(segment, (u8*)&Tic->ram->tiles.data);
     }
@@ -725,8 +727,8 @@ static void refGlyph(const tic_tilesheet* face, s32 index, s32 x, s32 y, s32 sca
 
 static void refPrintFixed(const char* text, s32 x, s32 y, u8 color, s32 scale, bool alt)
 {
-    tic_tilesheet face = refSheet(1);
-    const tic_font_data* font = alt ? &Tic->ram->font.alt : &Tic->ram->font.regular;
+    tic_tilesheet face = refSheet(alt ? 1 : 0);
+    const tic_font_data* font = alt ? &Tic->ram->fontAlt : &Tic->ram->font;
     s32 pos = x;
 
     for(const char* p = text; *p; p++)
@@ -740,7 +742,7 @@ static void refPrintFixed(const char* text, s32 x, s32 y, u8 color, s32 scale, b
             continue;
         }
 
-        refGlyph(&face, (alt ? TIC_FONT_CHARS : 0) + (u8)sym, pos, y, scale, true, color);
+        refGlyph(&face, (u8)sym, pos, y, scale, true, color);
         pos += font->width * scale;
     }
 }
@@ -766,7 +768,7 @@ static void refFontFixed(const char* text, s32 x, s32 y, s32 w, s32 h, s32 scale
             continue;
         }
 
-        refGlyph(&face, (alt ? TIC_FONT_CHARS : 0) + (u8)sym, pos, y, scale, false, 0);
+        refGlyph(&face, (alt ? TIC_BANK_SPRITES / 2 : 0) + (u8)sym, pos, y, scale, false, 0);
         pos += w * scale;
     }
 }
@@ -1263,7 +1265,7 @@ static void testTrib(void)
 static u8 refTilePixSeg(s32 index, bool local, s32 x, s32 y)
 {
     u8 segmentId = Tic->ram->vram.blit.segment;
-    u8* base = segmentId <= 1 ? (u8*)&Tic->ram->font : (u8*)&Tic->ram->tiles.data;
+    u8* base = segmentId <= 1 ? (u8*)(segmentId ? &Tic->ram->fontAlt : &Tic->ram->font) : (u8*)&Tic->ram->tiles.data;
     tic_tilesheet sheet = tic_tilesheet_get(segmentId, base);
     const tic_blit_segment* segment = sheet.segment;
 
@@ -1455,7 +1457,7 @@ static void drawTtriZ(tic_texture_src src, float z, float u1, float v1, float u2
 static u8 refSheetPix(s32 x, s32 y)
 {
     u8 segmentId = Tic->ram->vram.blit.segment;
-    u8* base = segmentId <= 1 ? (u8*)&Tic->ram->font : (u8*)&Tic->ram->tiles.data;
+    u8* base = segmentId <= 1 ? (u8*)(segmentId ? &Tic->ram->fontAlt : &Tic->ram->font) : (u8*)&Tic->ram->tiles.data;
     tic_tilesheet sheet = tic_tilesheet_get(segmentId, base);
     const tic_blit_segment* segment = sheet.segment;
 
@@ -1470,7 +1472,7 @@ static u8 refSheetPix(s32 x, s32 y)
 static u8 refSampleTile(s32 iu, s32 iv)
 {
     u8 segmentId = Tic->ram->vram.blit.segment;
-    u8* base = segmentId <= 1 ? (u8*)&Tic->ram->font : (u8*)&Tic->ram->tiles.data;
+    u8* base = segmentId <= 1 ? (u8*)(segmentId ? &Tic->ram->fontAlt : &Tic->ram->font) : (u8*)&Tic->ram->tiles.data;
     tic_tilesheet sheet = tic_tilesheet_get(segmentId, base);
     s32 maskU = TIC_SPRITESHEET_SIZE * sheet.segment->nb_pages - 1;
     s32 maskV = TIC_SPRITESHEET_SIZE * TIC_SPRITE_BANKS - 1;
@@ -2030,8 +2032,8 @@ static void testEllipseBorders(void)
 // by the trimmed width plus one.
 static void refPrintNonFixed(const char* text, s32 x, s32 y, u8 color, s32 scale, bool alt)
 {
-    tic_tilesheet face = refSheet(1);
-    const tic_font_data* font = alt ? &Tic->ram->font.alt : &Tic->ram->font.regular;
+    tic_tilesheet face = refSheet(alt ? 1 : 0);
+    const tic_font_data* font = alt ? &Tic->ram->fontAlt : &Tic->ram->font;
     s32 width = font->width - 2;
     s32 pos = x;
 
@@ -2046,7 +2048,7 @@ static void refPrintNonFixed(const char* text, s32 x, s32 y, u8 color, s32 scale
             continue;
         }
 
-        tic_tileptr tile = tic_tilesheet_gettile(&face, (alt ? TIC_FONT_CHARS : 0) + (u8)sym, true);
+        tic_tileptr tile = tic_tilesheet_gettile(&face, (u8)sym, true);
         s32 start = 0, end = TIC_SPRITESIZE, j;
 
         for(s32 i = 0; i < TIC_SPRITESIZE; i++)
@@ -2104,7 +2106,8 @@ static void testPrintFont(void)
     // The custom font reads the sprite sheet (segment 2 -> fg bank); the
     // fixed frame covers the face and the alt index.
     reset();
-    memset(Tic->ram->sprites.data, 0x77, sizeof(Tic->ram->sprites));
+    for(s32 i = 0; i < TIC_BANK_SPRITES; i++)
+        patternTile(&Tic->ram->sprites.data[i], i);
     Tic->ram->vram.blit.segment = 2;
     width = tic_api_font(Tic, "A", 10, 10, NULL, 0, 8, 8, true, 1, false);
     assert(width == 8);
@@ -2130,19 +2133,143 @@ static void testPrintFont(void)
 
     reset();
     refReset();
-    memset(Tic->ram->sprites.data, 0x77, sizeof(Tic->ram->sprites));
+    for(s32 i = 0; i < TIC_BANK_SPRITES; i++)
+        patternTile(&Tic->ram->sprites.data[i], i);
     Tic->ram->vram.blit.segment = 2;
     tic_api_font(Tic, "AB", 10, 10, NULL, 0, 8, 8, true, 1, false);
     refFontFixed("AB", 10, 10, 8, 8, 1, false);
     expectFrame("font sprite sheet frame");
 
+    // A different pattern on every sprite makes font()'s +128 alt offset
+    // visible: byte 'A' reads sprite 65 from the regular half and 193 from
+    // the alt half.
     reset();
     refReset();
-    memset(Tic->ram->sprites.data, 0x77, sizeof(Tic->ram->sprites));
+    for(s32 i = 0; i < TIC_BANK_SPRITES; i++)
+        patternTile(&Tic->ram->sprites.data[i], i);
     Tic->ram->vram.blit.segment = 2;
     tic_api_font(Tic, "A", 10, 10, NULL, 0, 8, 8, true, 2, true);
     refFontFixed("A", 10, 10, 8, 8, 2, true);
     expectFrame("font alt scale frame");
+
+    // A poked blit segment 0 or 1 read the system font block before; alt still
+    // picks the face and the byte indexes the page.
+    reset();
+    refReset();
+    Tic->ram->vram.blit.segment = 0;
+    tic_api_font(Tic, "A", 10, 10, NULL, 0, 8, 8, true, 1, false);
+    {
+        tic_tilesheet face = refSheet(0);
+        refGlyph(&face, 'A', 10, 10, 1, false, 0);
+    }
+    expectFrame("font system segment frame");
+
+    reset();
+    refReset();
+    Tic->ram->vram.blit.segment = 1;
+    tic_api_font(Tic, "A", 10, 10, NULL, 0, 8, 8, true, 1, true);
+    {
+        tic_tilesheet face = refSheet(1);
+        refGlyph(&face, 'A', 10, 10, 1, false, 0);
+    }
+    expectFrame("font system segment alt frame");
+    Tic->ram->vram.blit.segment = TIC_DEFAULT_BLIT_MODE;
+
+    reset();
+    refReset();
+    tic_api_print(Tic, "A", 10, 10, 15, true, 2, true);
+    refPrintFixed("A", 10, 10, 15, 2, true);
+    expectFrame("print alt scale frame");
+
+    // The extension bytes: one glyph each, in the page the face selects.
+    reset();
+    refReset();
+    tic_api_print(Tic, "\xE2\x94\x82\xE2\x96\x88", 10, 10, 15, true, 1, false);
+    refPrintFixed("\x01\x9D", 10, 10, 15, 1, false);
+    expectFrame("print extension frame");
+
+    reset();
+    refReset();
+    tic_api_print(Tic, "\xE2\x94\x82\xE2\x96\x88", 10, 10, 15, true, 1, true);
+    refPrintFixed("\x01\x9D", 10, 10, 15, 1, true);
+    expectFrame("print extension alt frame");
+
+    // All 128 extension bytes at once: 16 a row, 8 rows, each its own glyph.
+    {
+        char cells[128 + 8 + 1];
+        char text[128 * 4 + 8 + 1];
+        s32 n = 0;
+
+        for(s32 i = 0; i < 128; i++)
+        {
+            cells[n++] = (char)(0x7F + i);
+
+            if(i % 16 == 15 && i != 127)
+                cells[n++] = '\n';
+        }
+
+        cells[n] = 0;
+
+        // The cells in order are the UTF-8 characters the print decodes.
+        s32 t = 0;
+
+        for(s32 i = 0; i < 128; i++)
+        {
+            char utf8[4];
+            const s32 length = tic_font_utf8_encode(tic_font_codepoint((u8)(0x7F + i)), utf8);
+            memcpy(text + t, utf8, length);
+            t += length;
+
+            if(i % 16 == 15 && i != 127)
+                text[t++] = '\n';
+        }
+
+        text[t] = 0;
+
+        reset();
+        refReset();
+        tic_api_print(Tic, text, 0, 0, 15, true, 1, false);
+        refPrintFixed(cells, 0, 0, 15, 1, false);
+        expectFrame("print extension table frame");
+
+        reset();
+        refReset();
+        tic_api_print(Tic, text, 0, 0, 15, true, 1, true);
+        refPrintFixed(cells, 0, 0, 15, 1, true);
+        expectFrame("print extension alt table frame");
+    }
+
+    // Neighbours share their edges: every column of a fixed run of box
+    // glyphs has ink somewhere in the row of cells, so no seam shows.
+    reset();
+    tic_api_print(Tic, "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80", 10, 20, 15, true, 1, false);
+    for(s32 i = 0; i < 4 * TIC_FONT_WIDTH; i++)
+    {
+        bool ink = false;
+
+        for(s32 row = 0; row < TIC_FONT_HEIGHT; row++)
+            ink = ink || tic_tool_peek4(screen(), (20 + row) * TIC80_WIDTH + 10 + i);
+
+        assert(ink);
+    }
+
+    reset();
+    tic_api_print(Tic, "\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80\xE2\x94\x80", 10, 30, 15, true, 1, true);
+    for(s32 i = 0; i < 4 * TIC_ALTFONT_WIDTH; i++)
+    {
+        bool ink = false;
+
+        for(s32 row = 0; row < TIC_FONT_HEIGHT; row++)
+            ink = ink || tic_tool_peek4(screen(), (30 + row) * TIC80_WIDTH + 10 + i);
+
+        assert(ink);
+    }
+
+    reset();
+    refReset();
+    tic_api_print(Tic, "\xE2\x95\x94\xE2\x95\x90\xE2\x95\x90\xE2\x95\x97\n\xE2\x95\x91  \xE2\x95\x91\n\xE2\x95\x9A\xE2\x95\x90\xE2\x95\x90\xE2\x95\x9D", 10, 40, 15, true, 1, false);
+    refPrintFixed("\x0D\x0B\x0B\x0E\n\x0C  \x0C\n\x0F\x0B\x0B\x10", 10, 40, 15, 1, false);
+    expectFrame("print box table frame");
 
     memset(Tic->ram->sprites.data, 0, sizeof(Tic->ram->sprites));
     reset();

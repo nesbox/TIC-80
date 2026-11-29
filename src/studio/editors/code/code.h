@@ -29,6 +29,7 @@
 #include "studio/layout.h"
 #include "studio/mouse.h"
 #include "studio/vimode.h"
+#include "picker.h"
 #include "text.h"
 
 typedef struct Code Code;
@@ -220,6 +221,8 @@ struct Code
     bool showMinimap;
     bool viewSynced;
 
+    Picker picker;
+
     struct
     {
         s32 pressScroll;
@@ -269,5 +272,7 @@ void codeFind(Code*);
 void codeGoto(Code*);
 void codeBookmarks(Code*);
 void codeOutline(Code*);
+void codePicker(Code*);
+bool codePickerEscape(Code*);
 
 void trimWhitespace(Code*);

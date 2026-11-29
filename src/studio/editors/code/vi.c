@@ -22,6 +22,7 @@
 
 #include "vi.h"
 #include "find.h"
+#include "fontmap.h"
 #include "script.h"
 
 #include <ctype.h>
@@ -197,30 +198,44 @@ end:
     host->updateView(host->host);
 }
 
-static void seekForward(Text* text, CodeViHost* host, char sought)
+static void seekForward(Text* text, CodeViHost* host, u32 sought)
 {
-    char* start = text->cursor.position;
-    text->cursor.position++;
-    while(
-        *text->cursor.position != sought && *text->cursor.position != '\n' && *text->cursor.position != '\0')
-        text->cursor.position++;
-    if(*text->cursor.position == '\n' || *text->cursor.position == '\0')
-        text->cursor.position = start;
+    const char* start = text->cursor.position;
+
+    for(char* pos = text_next(start); *pos && *pos != '\n'; pos = text_next(pos))
+    {
+        u32 codepoint = 0;
+        tic_font_utf8_next(pos, 4, &codepoint);
+
+        if(codepoint == sought)
+        {
+            text->cursor.position = pos;
+            break;
+        }
+    }
 
     updateColumn(text);
     host->updateView(host->host);
 }
 
-static void seekBackward(Text* text, CodeViHost* host, char sought)
+static void seekBackward(Text* text, CodeViHost* host, u32 sought)
 {
-    char* start = text->cursor.position;
-    text->cursor.position--;
-    while(
-        text->cursor.position > text->src && *text->cursor.position != sought && *text->cursor.position != '\n')
-        text->cursor.position--;
+    const char* start = text->cursor.position;
 
-    if(text->cursor.position <= text->src || *text->cursor.position == '\n')
-        text->cursor.position = start;
+    for(char* pos = text_prev(text->src, start); pos >= text->src && *pos != '\n'; pos = text_prev(text->src, pos))
+    {
+        u32 codepoint = 0;
+        tic_font_utf8_next(pos, 4, &codepoint);
+
+        if(codepoint == sought)
+        {
+            text->cursor.position = pos;
+            break;
+        }
+
+        if(pos == text->src)
+            break;
+    }
 
     updateColumn(text);
     host->updateView(host->host);
@@ -335,10 +350,18 @@ static bool processViPosition(Text* text, CodeViHost* host, bool ctrl, bool alt,
         host->setViMode(host->host, VI_SEEK_BACK);
 
     else if(clear && viPressed(host, tic_key_semicolon))
-        seekForward(text, host, *text->cursor.position);
+    {
+        u32 sought = 0;
+        tic_font_utf8_next(text->cursor.position, 4, &sought);
+        seekForward(text, host, sought);
+    }
 
     else if(shift && viPressed(host, tic_key_semicolon))
-        seekBackward(text, host, *text->cursor.position);
+    {
+        u32 sought = 0;
+        tic_font_utf8_next(text->cursor.position, 4, &sought);
+        seekBackward(text, host, sought);
+    }
 
     else
         processed = false;
@@ -614,7 +637,7 @@ void code_vi_tick(Text* text, CodeViHost* host)
             size_t col = text->cursor.column;
             goHome(text);
             viNewLine(text, host);
-            text->cursor.position += col;
+            text->cursor.position = text_pos_by_column(text->cursor.position, (s32)col);
             updateColumn(text);
         }
 
@@ -881,7 +904,7 @@ void code_vi_tick(Text* text, CodeViHost* host)
             char sym = viText(host);
             if(sym)
             {
-                seekForward(text, host, sym);
+                seekForward(text, host, (u32)(u8)sym);
                 if(text->cursor.selection == NULL)
                     host->setViMode(host->host, VI_NORMAL);
                 else
@@ -900,7 +923,7 @@ void code_vi_tick(Text* text, CodeViHost* host)
             char sym = viText(host);
             if(sym)
             {
-                seekBackward(text, host, sym);
+                seekBackward(text, host, (u32)(u8)sym);
                 if(text->cursor.selection == NULL)
                     host->setViMode(host->host, VI_NORMAL);
                 else

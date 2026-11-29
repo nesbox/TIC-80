@@ -272,6 +272,72 @@ static void testClipboard(void)
     puts("clipboard ok");
 }
 
+// The editor pastes and copies UTF-8 bytes as they are: the console's table
+// arrives as characters, and a copy hands the same bytes outside.
+static void testUtf8Clipboard(void)
+{
+    static const char Table[] = "\xE2\x95\x94\xE2\x95\x90\xE2\x95\x97\n"
+                                "\xE2\x95\x91 \xE2\x94\x82\n"
+                                "\xE2\x95\x9A\xE2\x95\x90\xE2\x95\x9D\n";
+
+    setup("x\n");
+
+    Clipboard = strdup(Table);
+
+    View.frame.clipboard = TIC_CLIPBOARD_PASTE;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    char expected[128];
+    snprintf(expected, sizeof expected, "%s%s", Table, "x\n");
+    assert(strcmp(Tic->cart.code.data, expected) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + strlen(Table));
+
+    // The caret steps whole characters: one cell per code point.
+    Code_.text.cursor.position = Tic->cart.code.data;
+    updateColumn(&Code_.text);
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+    assert(Code_.text.cursor.column == 1);
+
+    idleFrames(1);
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 6);
+    assert(Code_.text.cursor.column == 2);
+
+    // Selecting all and copying hands the same UTF-8 outside.
+    Code_.text.cursor.selection = Tic->cart.code.data;
+    Code_.text.cursor.position = Tic->cart.code.data + strlen(expected);
+
+    View.frame.clipboard = TIC_CLIPBOARD_COPY;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    assert(Clipboard && strcmp(Clipboard, expected) == 0);
+
+    // A paste cut at the cap keeps whole characters: a three-byte one with
+    // one byte of room leaves the text alone rather than half a sequence.
+    Code_.text.cursor.selection = NULL;
+    memset(Tic->cart.code.data, 'a', MAX_CODE - 1);
+    Tic->cart.code.data[MAX_CODE - 1] = '\0';
+    Code_.text.cursor.position = Tic->cart.code.data + MAX_CODE - 1;
+
+    free(Clipboard);
+    Clipboard = strdup("\xE2\x94\x82"
+                       "z");
+
+    View.frame.clipboard = TIC_CLIPBOARD_PASTE;
+    frame();
+    View.frame.clipboard = TIC_CLIPBOARD_NONE;
+
+    assert(strlen(Tic->cart.code.data) == (size_t)MAX_CODE - 1);
+    assert(Tic->cart.code.data[MAX_CODE - 1] == '\0');
+
+    puts("utf8 clipboard ok");
+}
+
 static void testFind(void)
 {
     setup("abc\nbcd\n");
@@ -286,6 +352,23 @@ static void testFind(void)
     idleFrames(STUDIO_ANIM_TIME + 2);
     keyFrame(tic_key_return);
     assert(Code_.mode == TEXT_EDIT_MODE);
+
+    // A selected character seeds the find text whole, and Backspace removes
+    // the whole character, not one byte of it.
+    setup("\xE2\x94\x82"
+          "ab\n");
+    Code_.text.cursor.selection = Tic->cart.code.data;
+    Code_.text.cursor.position = Tic->cart.code.data + 3;
+
+    codeFind(&Code_);
+    idleFrames(STUDIO_ANIM_TIME + 2);
+
+    assert(strcmp(Code_.popup.text, "\xE2\x94\x82") == 0);
+
+    keyFrame(tic_key_backspace);
+    assert(Code_.popup.text[0] == '\0');
+
+    keyFrame(tic_key_return);
 
     puts("find ok");
 }
@@ -548,6 +631,377 @@ static void setMinimapTheme(void)
         .select = tic_color_light_blue,
         .cursor = tic_color_red,
     };
+}
+
+// ALT+C opens the picker; it owns the keys and the pointer, inserts through
+// the text model as one undo, and Escape leaves the text alone.
+// The replace field backs over a whole character, in the find part and the
+// replace part alike.
+static void testReplaceBackspace(void)
+{
+    setup("x\n");
+    Code_.mode = TEXT_REPLACE_MODE;
+
+    snprintf(Code_.popup.text, sizeof Code_.popup.text, "\xE2\x94\x82");
+    Code_.popup.offset = NULL;
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Code_.popup.text, "") == 0);
+
+    idleFrames(1);
+
+    snprintf(Code_.popup.text, sizeof Code_.popup.text, "a WITH:\xE2\x94\x82");
+    Code_.popup.offset = Code_.popup.text + 7;
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Code_.popup.text, "a WITH:") == 0);
+
+    Code_.mode = TEXT_EDIT_MODE;
+
+    puts("replace backspace ok");
+}
+
+static void testPicker(void)
+{
+    setup("x\n");
+    setMinimapTheme();
+    View.options.altFont = false;
+    frame();
+
+    Code_.text.cursor.position = Tic->cart.code.data;
+
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+    assert(Code_.picker.slide == 0);
+    assert(picker_active(&Code_.picker));
+
+    // The sheet slides in from the right in the animation's frames and ends
+    // against the screen's right edge, under the top bar.
+    idleFrames(1);
+    tic_rect sheet;
+    picker_sheet_rect(&Code_.picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE / STUDIO_ANIM_TIME);
+
+    idleFrames(STUDIO_ANIM_TIME - 1);
+    picker_sheet_rect(&Code_.picker, &sheet);
+    assert(sheet.x == TIC80_WIDTH - PICKER_SHEET_SIZE);
+    assert(sheet.x + sheet.w == TIC80_WIDTH);
+    assert(sheet.y == STUDIO_BAR_HEIGHT + 1);
+    assert(sheet.y + sheet.h <= TIC80_HEIGHT);
+
+    // The raw page is the theme ink on black with a white 1px frame; the
+    // 256th cell is the width/height pair.
+    {
+        const u8* font = (const u8*)&Tic->ram->font;
+        const u8 bits = font[65 * BITS_IN_BYTE];
+        const s32 cellX = sheet.x + (65 % PICKER_COLS) * PICKER_CELL_SIZE;
+        const s32 cellY = sheet.y + (65 / PICKER_COLS) * PICKER_CELL_SIZE;
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE; bit++)
+            assert(pixelAt(cellX + bit, cellY) ==
+                   ((bits & (1 << bit)) ? tic_color_white : tic_color_black));
+
+        assert(pixelAt(sheet.x + PICKER_SHEET_SIZE - 1, sheet.y - 1) == tic_color_white);
+        assert(pixelAt(sheet.x - 1, sheet.y + PICKER_SHEET_SIZE - 1) == tic_color_white);
+
+        const u8 params = font[(PICKER_CELLS - 1) * BITS_IN_BYTE];
+        const s32 px = sheet.x + ((PICKER_CELLS - 1) % PICKER_COLS) * PICKER_CELL_SIZE;
+        const s32 py = sheet.y + ((PICKER_CELLS - 1) / PICKER_COLS) * PICKER_CELL_SIZE;
+
+        for(s32 bit = 0; bit < PICKER_CELL_SIZE - 1; bit++)
+            assert(pixelAt(px + bit, py) ==
+                   ((params & (1 << bit)) ? tic_color_white : tic_color_black));
+
+        assert(pixelAt(px + PICKER_CELL_SIZE - 1, py) == tic_color_white);
+    }
+
+    // The selection is a filled square, the cell's glyph over it.
+    {
+        tic_rect cell;
+        picker_cell_rect(&Code_.picker, 0, &cell);
+        assert(pixelAt(cell.x, cell.y) == tic_color_light_blue); // the square, not the frame
+        assert(pixelAt(cell.x + 4, cell.y + 2) == tic_color_white);
+        assert(pixelAt(cell.x + 4, cell.y + 4) == tic_color_light_blue);
+    }
+
+    // The hand cursor over the sheet, the normal one outside it.
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + sheet.x + 4;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + sheet.y + 4;
+    idleFrames(1);
+    assert(Tic->ram->vram.vars.cursor.sprite == tic_cursor_hand);
+    assert(Code_.picker.index == 0);
+
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + TIC80_WIDTH / 4;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + TIC80_HEIGHT / 2;
+    idleFrames(1);
+    assert(Tic->ram->vram.vars.cursor.sprite == tic_cursor_arrow);
+
+    // Typing and the editor's own keys do nothing behind the map.
+    typeFrame('Z');
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    // The face switches with Tab.
+    assert(!Code_.picker.view.face);
+    keyFrame(tic_key_tab);
+    assert(Code_.picker.view.face);
+
+    // The keyboard selection; Enter inserts the cell's character alone and
+    // keeps the map open for the next one.
+    idleFrames(1);
+    keyFrame(tic_key_right);
+    assert(Code_.picker.index == 1);
+
+    {
+        tic_rect cell;
+        picker_cell_rect(&Code_.picker, 1, &cell);
+        assert(pixelAt(cell.x + 4, cell.y) == tic_color_light_blue);
+    }
+
+    keyFrame(tic_key_return);
+    assert(Code_.picker.view.open && !Code_.picker.view.closing);
+
+    const char one[] = {(char)0xE2, (char)0x94, (char)0x82, 'x', '\n', '\0'};
+    assert(strcmp(Tic->cart.code.data, one) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+
+    // A second one in a row.
+    idleFrames(1);
+    keyFrame(tic_key_right);
+    assert(Code_.picker.index == 2);
+    keyFrame(tic_key_return);
+    assert(Code_.picker.view.open);
+
+    const char two[] = {(char)0xE2, (char)0x94, (char)0x82, (char)0xE2, (char)0x94, (char)0x8C,
+                        'x', '\n', '\0'};
+    assert(strcmp(Tic->cart.code.data, two) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 6);
+
+    // The width/height cell inserts nothing and stays open.
+    idleFrames(1);
+    Code_.picker.index = PICKER_CELLS - 1;
+    keyFrame(tic_key_return);
+    assert(Code_.picker.view.open);
+    assert(strcmp(Tic->cart.code.data, two) == 0);
+
+    // A click on a cell inserts too and keeps the map open.
+    idleFrames(1);
+    tic_rect cell;
+    picker_cell_rect(&Code_.picker, 4, &cell);
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + cell.x + 2;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + cell.y + 2;
+    clickFrame(cell.x + 2, cell.y + 2);
+
+    assert(Code_.picker.view.open);
+    const char three[] = {(char)0xE2, (char)0x94, (char)0x82, (char)0xE2, (char)0x94, (char)0x8C,
+                          (char)0xE2, (char)0x94, (char)0x94, 'x', '\n', '\0'};
+    assert(strcmp(Tic->cart.code.data, three) == 0);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 9);
+
+    // A click outside closes with the slide; the closing takes no keys and
+    // the editor state is untouched.
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + TIC80_HEIGHT - 1;
+    clickFrame(0, TIC80_HEIGHT - 1);
+
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    assert(picker_active(&Code_.picker));
+
+    const s32 indexBefore = Code_.picker.index;
+    keyFrame(tic_key_right);
+    assert(Code_.picker.index == indexBefore);
+    assert(strcmp(Tic->cart.code.data, three) == 0);
+    assert(picker_active(&Code_.picker));
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
+    // One undo per insertion.
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, two) == 0);
+
+    idleFrames(1);
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, one) == 0);
+
+    idleFrames(1);
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    // Backspace takes the character just inserted back behind the open map.
+    idleFrames(1);
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+    idleFrames(STUDIO_ANIM_TIME);
+    Code_.picker.index = 1;
+    keyFrame(tic_key_return);
+    assert(strcmp(Tic->cart.code.data, one) == 0);
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+    assert(Code_.picker.view.open);
+    assert(Code_.text.cursor.position == Tic->cart.code.data);
+    keyFrame(tic_key_escape);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
+    // Escape closes without changing the text.
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open);
+    idleFrames(STUDIO_ANIM_TIME);
+    keyFrame(tic_key_escape);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
+    // The width/height cell at the keyboard inserts nothing.
+    modFrame(tic_key_alt, tic_key_c);
+    idleFrames(STUDIO_ANIM_TIME);
+    Code_.picker.index = PICKER_CELLS - 1;
+    keyFrame(tic_key_return);
+    assert(Code_.picker.view.open);
+    assert(strcmp(Tic->cart.code.data, "x\n") == 0);
+
+    keyFrame(tic_key_escape);
+    assert(!Code_.picker.view.open && Code_.picker.view.closing);
+
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+
+    // The map opens on the face the editor draws with: tinyfont opens tiny.
+    View.options.altFont = true;
+    idleFrames(1);
+    modFrame(tic_key_alt, tic_key_c);
+    assert(Code_.picker.view.open && Code_.picker.view.face);
+
+    keyFrame(tic_key_escape);
+    idleFrames(STUDIO_ANIM_TIME);
+    assert(!picker_active(&Code_.picker));
+    View.options.altFont = false;
+
+    puts("picker ok");
+}
+
+static u8 Screen[TIC80_WIDTH * TIC80_HEIGHT];
+
+static void captureScreen(void)
+{
+    for(s32 y = 0; y < TIC80_HEIGHT; y++)
+        for(s32 x = 0; x < TIC80_WIDTH; x++)
+            Screen[y * TIC80_WIDTH + x] = pixelAt(x, y);
+}
+
+static void captureCell(u8* cell, s32 x0, s32 width)
+{
+    for(s32 y = 0; y < TIC_FONT_HEIGHT; y++)
+        for(s32 x = 0; x < width; x++)
+            cell[y * TIC_FONT_WIDTH + x] = pixelAt(x0 + x, y);
+}
+
+static void assertCell(const u8* cell, s32 x0, s32 width, const char* what)
+{
+    for(s32 y = 0; y < TIC_FONT_HEIGHT; y++)
+        for(s32 x = 0; x < width; x++)
+            if(cell[y * TIC_FONT_WIDTH + x] != pixelAt(x0 + x, y))
+            {
+                printf("utf8 cell differs at %i,%i (%s): %i vs %i\n", x, y, what, cell[y * TIC_FONT_WIDTH + x], pixelAt(x0 + x, y));
+                assert(0);
+            }
+}
+
+// A three-byte character draws one glyph in either face, exactly as the font's
+// slot byte does; the caret and the selection cover whole cells.
+static void testUtf8Display(void)
+{
+    static const char Utf8[] = "\xE2\x94\x82"
+                               "A\nx\n";
+    static u8 Expected[TIC_FONT_WIDTH * TIC_FONT_HEIGHT];
+
+    for(s32 face = 0; face < 2; face++)
+    {
+        const s32 width = face ? TIC_ALTFONT_WIDTH : TIC_FONT_WIDTH;
+
+        setup(Utf8);
+        setMinimapTheme();
+        View.options.altFont = face;
+
+        // The caret is past the line, so no cursor covers the cell.
+        Code_.text.cursor.position = Tic->cart.code.data + strlen(Utf8);
+        frame();
+
+        captureCell(Expected, 7, width);
+
+        tic_api_cls(Tic, tic_color_dark_grey);
+        tic_api_print(Tic, "\xE2\x94\x82", 7, 0, tic_color_white, true, 1, face);
+        assertCell(Expected, 7, width, face ? "alt face" : "regular face");
+
+        // The caret after the box is the line's second cell.
+        setup(Utf8);
+        setMinimapTheme();
+        View.options.altFont = face;
+        Code_.text.cursor.position = Tic->cart.code.data + 3;
+        Code_.cursor.delay = TIC80_FRAMERATE;
+        frame();
+
+        assert(pixelAt(7 + width - 1, 0) == tic_color_red);
+        assert(pixelAt(7 + 2 * width, 0) != tic_color_red);
+
+        // A selection over the character is one cell wide: only that cell and
+        // its border change.
+        captureScreen();
+
+        Code_.text.cursor.selection = Tic->cart.code.data;
+        frame();
+
+        bool changed = false;
+
+        for(s32 y = 0; y < TIC80_HEIGHT; y++)
+            for(s32 x = 0; x < TIC80_WIDTH; x++)
+                if(Screen[y * TIC80_WIDTH + x] != pixelAt(x, y))
+                {
+                    assert(x >= 7 - 1 && x <= 7 + width);
+                    changed = true;
+                }
+
+        assert(changed);
+    }
+
+    // An unknown code point draws '?' in its one cell.
+    setup("A"
+          "\xD0\x91"
+          "B\n");
+    setMinimapTheme();
+    Code_.text.cursor.position = Tic->cart.code.data + strlen(Tic->cart.code.data);
+    frame();
+
+    captureCell(Expected, 7 + TIC_FONT_WIDTH, TIC_FONT_WIDTH);
+
+    tic_api_cls(Tic, tic_color_dark_grey);
+    tic_api_print(Tic, "?", 7 + TIC_FONT_WIDTH, 0, tic_color_white, true, 1, false);
+    assertCell(Expected, 7 + TIC_FONT_WIDTH, TIC_FONT_WIDTH, "unknown as ?");
+
+    // Right and Backspace step the whole character, and one undo restores it.
+    setup("A"
+          "\xD0\x91"
+          "B\n");
+    setMinimapTheme();
+    Code_.text.cursor.position = Tic->cart.code.data + 1;
+    keyFrame(tic_key_right);
+
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 3);
+
+    keyFrame(tic_key_backspace);
+    assert(strcmp(Tic->cart.code.data, "AB\n") == 0);
+
+    modFrame(tic_key_ctrl, tic_key_z);
+    assert(strcmp(Tic->cart.code.data, "A"
+                                       "\xD0\x91"
+                                       "B\n") == 0);
+
+    puts("utf8 display ok");
 }
 
 static void buildDrawSource(char* out, size_t size)
@@ -1329,14 +1783,18 @@ int main(void)
 
     testTyping();
     testClipboard();
+    testUtf8Clipboard();
     testFind();
     testGoto();
     testBookmarks();
     testGutterMouse();
     testPopupDismiss();
+    testPicker();
+    testReplaceBackspace();
     testAsks();
     testSyntax();
     testJustSwitched();
+    testUtf8Display();
     testMinimapGeometry();
     testMinimapDraw();
     testMinimapMarks();
