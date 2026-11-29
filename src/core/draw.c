@@ -1456,30 +1456,41 @@ static inline float initLine(float* x0, float* x1, float* y0, float* y1)
     return t;
 }
 
-static inline void setLinePixel(tic_core* core, s32 x, s32 y, u8 c1, u8 c2, u16 pattern)
-{
-    if(pattern)
-        setPixelFill(core, x, y, c1, c2, pattern);
-    else
-        setPixel(core, x, y, c1);
-}
-
 static void drawLine(tic_mem* tic, float x0, float y0, float x1, float y1, u8 c1, u8 c2, u16 pattern)
 {
     tic_core* core = (tic_core*)tic;
+
+    // The clip test and colour choice of setPixel()/setPixelFill(), with the clip rectangle and
+    // the screen pointer in locals: a pixel write through u8* may alias anything, so those
+    // helpers reload them for every pixel. c1 is a palette index, never transparent.
+    const s32 cl = core->state.clip.l, ct = core->state.clip.t, cr = core->state.clip.r, cb = core->state.clip.b;
+    u8* const screen = screenData(core);
+
+#define LINE_PIXEL(X, Y)                                                                  \
+    do                                                                                    \
+    {                                                                                     \
+        s32 px_ = (X), py_ = (Y);                                                         \
+        if(px_ >= cl && py_ >= ct && px_ < cr && py_ < cb)                                \
+        {                                                                                 \
+            u8 c_ = pattern && !((pattern >> ((py_ & 3) * 4 + (px_ & 3))) & 1) ? c2 : c1; \
+            if(c_ != TRANSPARENT_COLOR)                                                   \
+                tic_tool_poke4(screen, (u32)(py_ * TIC80_WIDTH + px_), c_);               \
+        }                                                                                 \
+    } while(0)
 
     // the counter steps by one and the fraction it starts at is the line's own:
     // an integer counter would draw a different last pixel
     if(fabs(x0 - x1) < fabs(y0 - y1))
         // NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter): a raster counter, exact at one a step
         for(float t = initLine(&x0, &x1, &y0, &y1); y0 < y1; y0++, x0 += t)
-            setLinePixel(core, (s32)(x0), (s32)y0, c1, c2, pattern);
+            LINE_PIXEL((s32)(x0), (s32)y0);
     else
         // NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter): a raster counter, exact at one a step
         for(float t = initLine(&y0, &y1, &x0, &x1); x0 < x1; x0++, y0 += t)
-            setLinePixel(core, (s32)(x0), (s32)y0, c1, c2, pattern);
+            LINE_PIXEL((s32)(x0), (s32)y0);
 
-    setLinePixel(core, (s32)(x1), (s32)y1, c1, c2, pattern);
+    LINE_PIXEL((s32)(x1), (s32)y1);
+#undef LINE_PIXEL
 }
 
 // Queue frame for floodFill.
