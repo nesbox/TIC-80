@@ -5,6 +5,18 @@
 option(BUILD_WITH_WASM "Wasm Enabled" ${BUILD_WITH_ALL})
 message("BUILD_WITH_WASM: ${BUILD_WITH_WASM}")
 
+# In the browser the cart does not have to run inside an interpreter that is
+# itself compiled to wasm: it can be a second WebAssembly instance running on
+# the engine of the browser, over the same linear memory as the player. See
+# src/api/wasm_shared.c. That is a second web build, not a second runtime in
+# the same one: the default web build keeps wasm3, `export html <file>
+# wasmshared=1` picks the other player. Native builds always keep wasm3.
+if(EMSCRIPTEN)
+    option(BUILD_WASM_SHARED_MEMORY "Web: run wasm carts as a second module sharing the player's memory, not in wasm3" OFF)
+else()
+    set(BUILD_WASM_SHARED_MEMORY OFF)
+endif()
+
 if(BUILD_WITH_WASM AND PREFER_SYSTEM_LIBRARIES)
     find_path(wasm_INCLUDE_DIR NAMES wasm3.h)
     find_library(wasm_LIBRARY NAMES m3)
@@ -27,7 +39,32 @@ if(BUILD_WITH_WASM AND PREFER_SYSTEM_LIBRARIES)
     endif()
 endif()
 
-if(BUILD_WITH_WASM)
+if(BUILD_WITH_WASM AND BUILD_WASM_SHARED_MEMORY)
+
+    # The cart owns the bottom of the memory, the player starts above it:
+    # keep WASM_SHARED_REGION in wasm_shared.c in step with this address.
+    set(TIC_WASM_SHARED_LINK_FLAGS "-s GLOBAL_BASE=262144")
+
+    # The console RAM is at address 0 there.
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fno-delete-null-pointer-checks")
+
+    add_library(wasm ${TIC_RUNTIME} ${CMAKE_SOURCE_DIR}/src/api/wasm_shared.c)
+
+    if(NOT BUILD_STATIC)
+        set_target_properties(wasm PROPERTIES PREFIX "")
+    else()
+        target_compile_definitions(wasm INTERFACE TIC_BUILD_WITH_WASM=1)
+    endif()
+
+    target_link_libraries(wasm PRIVATE runtime)
+
+    target_include_directories(wasm
+        PRIVATE
+            ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src
+    )
+
+elseif(BUILD_WITH_WASM)
 
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Dd_m3LogOutput=0")
     set(WASM_DIR ${THIRDPARTY_DIR}/wasm3/source)
@@ -45,20 +82,6 @@ if(BUILD_WITH_WASM)
     )
 
     list(APPEND WASM_SRC ${CMAKE_SOURCE_DIR}/src/api/wasm.c)
-
-    if(EMSCRIPTEN)
-        # The web build carries a second runtime for this script next to wasm3:
-        # the cart as a real wasm module over the player's own memory. A page
-        # opts in at run time (Module.wasmSharedMemory / Module.cartWasmUrl),
-        # see src/api/wasm_shared.c.
-        list(APPEND WASM_SRC ${CMAKE_SOURCE_DIR}/src/api/wasm_shared.c)
-
-        # That runtime keeps the cart's memory at the bottom of the player's:
-        # the player starts above it (keep WASM_SHARED_REGION in wasm_shared.c
-        # in step with this address), and the console RAM is at address 0.
-        set(TIC_WASM_SHARED_LINK_FLAGS "-s GLOBAL_BASE=262144")
-        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fno-delete-null-pointer-checks")
-    endif()
 
     add_library(wasm ${TIC_RUNTIME} ${WASM_SRC})
 

@@ -2386,7 +2386,6 @@ typedef struct
     char filename[TICNAME_MAX];
     void* stub; // the stub zip, held until the export page arrives
     s32 stubSize;
-    bool wasmShared; // html: the page opts the wasm script into the shared-memory runtime
 } GameExportData;
 
 static void onExportGet(const net_get_data* data)
@@ -2467,7 +2466,7 @@ static void onNativeExportGet(const net_get_data* data)
 static void exportGame(Console* console, const char* name, const char* system, net_get_callback callback, ExportParams params)
 {
     printLine(console);
-    GameExportData data = {.console = console, .wasmShared = params.wasmshared != 0};
+    GameExportData data = {.console = console};
     strcpy(data.filename, name);
 
     // The directory this build's assets live in: a release asks for its tag
@@ -2483,6 +2482,12 @@ static void exportGame(Console* console, const char* name, const char* system, n
     if(params.alone)
         strcat(url, tic_get_script(console->tic)->name);
 #endif
+
+    // The web player comes in two builds: wasm3 and, for wasm carts, the
+    // browser's own wasm engine over the player's memory (wasm_shared.c).
+    // wasmshared=1 asks for the second; the page is the same for both.
+    if(params.wasmshared && strcmp(system, "html") == 0)
+        strcat(url, "-shared");
 
     tic_net_get(console->net, url, callback, MOVE(data));
 }
@@ -2636,12 +2641,10 @@ static bool patchHtmlTitle(char* page, const char* title)
     return true;
 }
 
-static bool patchHtmlArgument(char* page, bool wasmShared)
+static bool patchHtmlArgument(char* page)
 {
     static const char find[] = "arguments: []";
-    // wasmSharedMemory: the web player runs a wasm cart as a second wasm
-    // module over its own memory instead of in wasm3 (wasm_shared.c)
-    const char* repl = wasmShared ? "arguments: ['cart.tic'], wasmSharedMemory: true" : "arguments: ['cart.tic']";
+    static const char repl[] = "arguments: ['cart.tic']";
 
     // anchored at the Module object, not the first match anywhere: a comment
     // that happens to spell the marker out would otherwise take the patch,
@@ -2708,7 +2711,7 @@ static void onHtmlPageGet(const net_get_data* data)
     char escaped[TICNAME_MAX * 6];
     htmlEscape(escaped, sizeof escaped, title);
 
-    bool errorOccurred = !patchHtmlTitle(page, escaped) || !patchHtmlArgument(page, exportData->wasmShared);
+    bool errorOccurred = !patchHtmlTitle(page, escaped) || !patchHtmlArgument(page);
 
     const char* zipPath = tic_fs_path(console->fs, filename);
 
@@ -3821,8 +3824,8 @@ static void onWebLoginCommand(Console* console)
         "native build (win linux linuxarm mac macintel),\n"                                           \
         "export sprites/map/... as a .png image "                                       \
         "or export sfx and music to .wav files.\n"                                       \
-        "html wasmshared=1: a wasm cart runs on the browser's own wasm engine "         \
-        "over the player's memory, instead of in wasm3.",                               \
+        "html wasmshared=1: the web player for wasm carts that runs them on the "       \
+        "browser's own wasm engine, instead of wasm3.",                                 \
         "\nexport [" EXPORT_CMD_LIST(EXPORT_CMD_DEF) "] "                            \
         "<file> [" EXPORT_KEYS_LIST(EXPORT_KEYS_DEF) "]" ,                           \
         onExportCommand,                                                                \

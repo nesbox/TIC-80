@@ -38,21 +38,6 @@ typedef int64_t i64;
 typedef double f64;
 typedef float f32;
 
-#if defined(__EMSCRIPTEN__)
-// The web build carries two runtimes for this script: wasm3 here and the
-// browser's own engine over shared memory (wasm_shared.c), chosen per exported page at
-// run time (`export html <file> wasmshared=1`). The wasm3 callbacks get their own names; the script's entries
-// further down dispatch.
-#include "wasm_shared.h"
-#define initWasm initWasm3
-#define closeWasm closeWasm3
-#define callWasmTick callWasmTick3
-#define callWasmBoot callWasmBoot3
-#define callWasmScanline callWasmScanline3
-#define callWasmBorder callWasmBorder3
-#define callWasmMenu callWasmMenu3
-#endif
-
 #include "wasm3.h"
 #include "m3_exec_defs.h"
 #include "m3_exception.h"
@@ -1641,58 +1626,6 @@ void evalWasm(tic_mem* tic, const char* code)
     (void)tic;
     printf("TODO: Wasm eval not yet implemented\n.");
 }
-
-#if defined(__EMSCRIPTEN__)
-#undef initWasm
-#undef closeWasm
-#undef callWasmTick
-#undef callWasmBoot
-#undef callWasmScanline
-#undef callWasmBorder
-#undef callWasmMenu
-
-// which runtime the loaded cart runs in, set by initWasm
-static bool sharedRuntime;
-
-static bool initWasm(tic_mem* tic, const char* code)
-{
-    sharedRuntime = tic_wasm_shared_requested();
-    return sharedRuntime ? tic_wasm_shared_init(tic, code) : initWasm3(tic, code);
-}
-
-static void closeWasm(tic_mem* tic)
-{
-    if(sharedRuntime)
-        tic_wasm_shared_close(tic);
-    else
-        closeWasm3(tic);
-}
-
-static void callWasmTick(tic_mem* tic)
-{
-    sharedRuntime ? tic_wasm_shared_tick(tic) : callWasmTick3(tic);
-}
-
-static void callWasmBoot(tic_mem* tic)
-{
-    sharedRuntime ? tic_wasm_shared_boot(tic) : callWasmBoot3(tic);
-}
-
-static void callWasmScanline(tic_mem* tic, s32 row, void* data)
-{
-    sharedRuntime ? tic_wasm_shared_scanline(tic, row, data) : callWasmScanline3(tic, row, data);
-}
-
-static void callWasmBorder(tic_mem* tic, s32 row, void* data)
-{
-    sharedRuntime ? tic_wasm_shared_border(tic, row, data) : callWasmBorder3(tic, row, data);
-}
-
-static void callWasmMenu(tic_mem* tic, s32 index, void* data)
-{
-    sharedRuntime ? tic_wasm_shared_menu(tic, index, data) : callWasmMenu3(tic, index, data);
-}
-#endif
 
 static const u8 DemoRom[] =
     {
