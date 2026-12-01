@@ -157,7 +157,7 @@ if(BUILD_SOKOL)
         # The same runtime shape the SDL web target asks for — memory growth,
         # fetch, the 4M stack a deep cart needs, the page's file hooks — with
         # WebGL2 in place of SDL's GL.
-        set(TIC80_LINK_FLAGS "-s WASM=1 -s ALLOW_MEMORY_GROWTH=1 -s FETCH=1 -s STACK_SIZE=4194304 -s EXPORTED_FUNCTIONS=_main,_malloc,_free -s EXPORTED_RUNTIME_METHODS=UTF8ToString --pre-js ${CMAKE_SOURCE_DIR}/build/html/prejs.js -lidbfs.js")
+        set(TIC80_LINK_FLAGS "-s WASM=1 -s ALLOW_MEMORY_GROWTH=1 -s FETCH=1 -s STACK_SIZE=4194304 -s EXPORTED_FUNCTIONS=_main,_malloc,_free -s EXPORTED_RUNTIME_METHODS=UTF8ToString ${TIC_WASM_SHARED_LINK_FLAGS} --pre-js ${CMAKE_SOURCE_DIR}/build/html/prejs.js -lidbfs.js")
 
         if(BUILD_SOKOL_WGPU)
 
