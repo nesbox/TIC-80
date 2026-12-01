@@ -20,11 +20,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// The `wasm` script for the Emscripten build, without wasm3.
+// The shared-memory runtime of the `wasm` script, Emscripten build only.
 //
-// The interpreter build (wasm.c) runs the cart inside wasm3, an interpreter
-// compiled into the player: wasm inside wasm, every cart instruction paid for
-// twice. Here the cart is a second, real WebAssembly instance, run by the
+// wasm.c runs the cart inside wasm3, an interpreter compiled into the player:
+// wasm inside wasm, every cart instruction paid for twice. Both runtimes ship
+// in the web build and the page picks one at run time (opt-in, see
+// tic_wasm_shared_requested); this file is the second one, where the cart is a second, real WebAssembly instance, run by the
 // browser's own engine, and the two modules share ONE linear memory:
 //
 //   address 0 .. 256K   the cart's region. The first 96K (TIC_RAM_SIZE) are
@@ -38,7 +39,7 @@
 // The cart's `env.memory` is the player's WebAssembly.Memory. A cart that
 // defines its own memory is rewritten on load to import it instead (see
 // `patch` below). The TIC-80 API the cart imports from "env" is handed
-// straight from the player's exports (`wasmtic_*`): a call from the cart is a
+// straight from the player's exports (`ticshared_*`): a call from the cart is a
 // plain wasm-to-wasm call, and pointers it passes are already valid in the
 // player, being the same address space.
 //
@@ -52,6 +53,7 @@
 #include "core/core.h"
 
 #include "tools.h"
+#include "wasm_shared.h"
 
 #include <ctype.h>
 #include <emscripten.h>
@@ -270,7 +272,7 @@ EM_JS(void, tic_wasm_js_load, (const void* ptr, int size), {
                     if(i.kind == "memory") m[i.name] = wasmMemory;
                     else if(i.kind == "function")
                     {
-                        const f = i.module == "env" ? Module["_wasmtic_" + i.name] : undefined;
+                        const f = i.module == "env" ? Module["_ticshared_" + i.name] : undefined;
                         m[i.name] = f || (() => { throw new Error("unknown import " + i.module + "." + i.name); });
                     }
                 }
@@ -292,6 +294,18 @@ EM_JS(void, tic_wasm_js_load, (const void* ptr, int size), {
         fail(e);
     }
 });
+
+// The shared-memory runtime is opt-in, per page, at run time: the page sets
+// Module.wasmSharedMemory = true, or names the cart's wasm file with
+// Module.cartWasmUrl (which implies it). Without either the cart runs in wasm3.
+EM_JS(int, tic_wasm_js_requested, (), {
+    return (Module.wasmSharedMemory || Module.cartWasmUrl) ? 1 : 0;
+});
+
+bool tic_wasm_shared_requested(void)
+{
+    return tic_wasm_js_requested() != 0;
+}
 
 // the page names the cart's wasm file with Module.cartWasmUrl
 EM_JS(int, tic_wasm_js_external, (), {
@@ -356,7 +370,7 @@ EM_JS(void, tic_wasm_js_close, (), {
 // Every function is imported by the cart as env.<name> and must keep the exact
 // wasm signature the cart declares: ints are i32, floats f32.
 
-#define API(ret, name, ...) EMSCRIPTEN_KEEPALIVE ret wasmtic_##name(__VA_ARGS__)
+#define API(ret, name, ...) EMSCRIPTEN_KEEPALIVE ret ticshared_##name(__VA_ARGS__)
 
 #define CORE tic_core* core = wasmShared.core
 #define TIC  tic_mem* tic = (tic_mem*)core
@@ -821,7 +835,7 @@ API(void, mouse, uint32_t ptr)
 // player is built with -fno-delete-null-pointer-checks).
 static tic_ram* volatile cartRam = (tic_ram*)0;
 
-static void closeWasm(tic_mem* tic)
+void tic_wasm_shared_close(tic_mem* tic)
 {
     tic_core* core = (tic_core*)tic;
 
@@ -841,7 +855,7 @@ static void closeWasm(tic_mem* tic)
     }
 }
 
-static bool initWasm(tic_mem* tic, const char* code)
+bool tic_wasm_shared_init(tic_mem* tic, const char* code)
 {
     (void)code;
 
@@ -920,7 +934,7 @@ static bool wasmReady(tic_core* core)
     return wasmShared.state == StateReady;
 }
 
-static void callWasmTick(tic_mem* tic)
+void tic_wasm_shared_tick(tic_mem* tic)
 {
     tic_core* core = (tic_core*)tic;
 
@@ -928,7 +942,7 @@ static void callWasmTick(tic_mem* tic)
         reportCall(core, tic_wasm_js_call(SlotTIC, 0));
 }
 
-static void callWasmBoot(tic_mem* tic)
+void tic_wasm_shared_boot(tic_mem* tic)
 {
     tic_core* core = (tic_core*)tic;
 
@@ -954,154 +968,20 @@ static void callWasmIntFunc(tic_mem* tic, int slot, s32 value)
         reportCall(core, tic_wasm_js_call(slot, value));
 }
 
-static void callWasmScanline(tic_mem* tic, s32 row, void* data)
+void tic_wasm_shared_scanline(tic_mem* tic, s32 row, void* data)
 {
     (void)data;
     callWasmIntFunc(tic, SlotSCN, row);
 }
 
-static void callWasmBorder(tic_mem* tic, s32 row, void* data)
+void tic_wasm_shared_border(tic_mem* tic, s32 row, void* data)
 {
     (void)data;
     callWasmIntFunc(tic, SlotBDR, row);
 }
 
-static void callWasmMenu(tic_mem* tic, s32 index, void* data)
+void tic_wasm_shared_menu(tic_mem* tic, s32 index, void* data)
 {
     (void)data;
     callWasmIntFunc(tic, SlotMENU, index);
 }
-
-static inline bool isalnum_(char c)
-{
-    return isalnum((u8)c) || c == '_';
-}
-
-static const tic_outline_item* getWasmOutline(const char* code, s32* size)
-{
-    enum
-    {
-        Size = sizeof(tic_outline_item)
-    };
-
-    *size = 0;
-
-    static tic_outline_item* items = NULL;
-
-    if(items)
-    {
-        free(items);
-        items = NULL;
-    }
-
-    const char* ptr = code;
-
-    while(true)
-    {
-        static const char FuncString[] = "function ";
-
-        ptr = strstr(ptr, FuncString);
-
-        if(ptr)
-        {
-            ptr += sizeof FuncString - 1;
-
-            const char* start = ptr;
-            const char* end = start;
-
-            while(*ptr)
-            {
-                char c = *ptr;
-
-                if(isalnum_(c))
-                    ;
-                else if(c == '(')
-                {
-                    end = ptr;
-                    break;
-                }
-                else
-                    break;
-
-                ptr++;
-            }
-
-            if(end > start)
-            {
-                items = realloc(items, (*size + 1) * Size);
-
-                items[*size].pos = start;
-                items[*size].size = (s32)(end - start);
-
-                (*size)++;
-            }
-        }
-        else
-            break;
-    }
-
-    return items;
-}
-
-void evalWasm(tic_mem* tic, const char* code)
-{
-    (void)code;
-    (void)tic;
-    printf("TODO: Wasm eval not yet implemented\n.");
-}
-
-static const u8 DemoRom[] =
-    {
-#include "../build/assets/wasmdemo.tic.dat"
-};
-
-static const u8 MarkRom[] =
-    {
-#include "../build/assets/wasmmark.tic.dat"
-};
-
-TIC_EXPORT const tic_script EXPORT_SCRIPT(Wasm) =
-    {
-        .id = 17,
-        .name = "wasm",
-        .fileExtension = ".wasmp",
-        .projectComment = "--",
-        {
-            .init = initWasm,
-            .close = closeWasm,
-            .tick = callWasmTick,
-            .boot = callWasmBoot,
-
-            .callback =
-                {
-                    .scanline = callWasmScanline,
-                    .border = callWasmBorder,
-                    .menu = callWasmMenu,
-                },
-        },
-
-        .getOutline = getWasmOutline,
-        .eval = evalWasm,
-
-        .blockCommentStart = "(;",
-        .blockCommentEnd = ";)",
-        .blockCommentStart2 = NULL,
-        .blockCommentEnd2 = NULL,
-        .blockStringStart = "**",
-        .blockStringEnd = "**",
-        .singleComment = "--",
-
-        .keywords = NULL,
-        .keywordsCount = 0,
-        .useBinarySection = true,
-
-        .demo = {DemoRom, sizeof DemoRom, NULL},
-        .mark = {MarkRom, sizeof MarkRom, "wasmmark.tic"},
-};
-
-#if !defined(TIC_RUNTIME_STATIC)
-
-#include "../../build/runtime_versions.h"
-TIC_EXPORT const char* SCRIPT_RUNTIME_VERSION = TIC_RUNTIME_VERSION_WASM;
-
-#endif
