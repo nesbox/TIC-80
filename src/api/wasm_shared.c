@@ -24,8 +24,8 @@
 //
 // wasm.c runs the cart inside wasm3, an interpreter compiled into the player:
 // wasm inside wasm, every cart instruction paid for twice. Both runtimes ship
-// in the web build and the page picks one at run time (opt-in, see
-// tic_wasm_shared_requested); this file is the second one, where the cart is a second, real WebAssembly instance, run by the
+// in the web build and the exported page picks one at run time (opt-in,
+// see tic_wasm_shared_requested); this file is the second one, where the cart is a second, real WebAssembly instance, run by the
 // browser's own engine, and the two modules share ONE linear memory:
 //
 //   address 0 .. 256K   the cart's region. The first 96K (TIC_RAM_SIZE) are
@@ -254,16 +254,7 @@ EM_JS(void, tic_wasm_js_load, (const void* ptr, int size), {
 
     try
     {
-        // Module.cartWasmUrl: the cart's wasm is a file of its own, next to
-        // the page, and the binary section of the .tic (if any) is ignored
-        const source = Module.cartWasmUrl
-            ? fetch(Module.cartWasmUrl).then(r => {
-                  if(!r.ok) throw new Error("cannot load " + Module.cartWasmUrl);
-                  return r.arrayBuffer();
-              }).then(b => new Uint8Array(b))
-            : Promise.resolve(HEAPU8.slice(ptr, ptr + size));
-        source
-            .then(bytes => WebAssembly.compile(patch(bytes)))
+        WebAssembly.compile(patch(HEAPU8.slice(ptr, ptr + size)))
             .then(mod => {
                 const io = {};
                 for(const i of WebAssembly.Module.imports(mod))
@@ -295,22 +286,17 @@ EM_JS(void, tic_wasm_js_load, (const void* ptr, int size), {
     }
 });
 
-// The shared-memory runtime is opt-in, per page, at run time: the page sets
-// Module.wasmSharedMemory = true, or names the cart's wasm file with
-// Module.cartWasmUrl (which implies it). Without either the cart runs in wasm3.
+// The shared-memory runtime is opt-in, per build of the page: `export html
+// <file> wasmshared=1` writes `wasmSharedMemory: true` into the exported
+// page's Module (see console.c). Without it the cart runs in wasm3.
 EM_JS(int, tic_wasm_js_requested, (), {
-    return (Module.wasmSharedMemory || Module.cartWasmUrl) ? 1 : 0;
+    return Module.wasmSharedMemory ? 1 : 0;
 });
 
 bool tic_wasm_shared_requested(void)
 {
     return tic_wasm_js_requested() != 0;
 }
-
-// the page names the cart's wasm file with Module.cartWasmUrl
-EM_JS(int, tic_wasm_js_external, (), {
-    return Module.cartWasmUrl ? 1 : 0;
-});
 
 // 0: nothing loaded, 1: compiling, 2: ready, -1: failed
 EM_JS(int, tic_wasm_js_state, (), {
@@ -861,7 +847,7 @@ bool tic_wasm_shared_init(tic_mem* tic, const char* code)
 
     tic_core* core = (tic_core*)tic;
 
-    if(tic->cart.binary.size == 0 && !tic_wasm_js_external())
+    if(tic->cart.binary.size == 0)
     {
         core->data->error(core->data->data, "Error: WASM cart has no binary.");
         return false;

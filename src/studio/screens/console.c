@@ -124,6 +124,7 @@
     macro(bank)                 \
     macro(vbank)                \
     macro(id)                   \
+    macro(wasmshared)           \
     ALONE_KEY(macro)
 // clang-format on
 
@@ -2385,6 +2386,7 @@ typedef struct
     char filename[TICNAME_MAX];
     void* stub; // the stub zip, held until the export page arrives
     s32 stubSize;
+    bool wasmShared; // html: the page opts the wasm script into the shared-memory runtime
 } GameExportData;
 
 static void onExportGet(const net_get_data* data)
@@ -2464,9 +2466,8 @@ static void onNativeExportGet(const net_get_data* data)
 
 static void exportGame(Console* console, const char* name, const char* system, net_get_callback callback, ExportParams params)
 {
-    (void)params;
     printLine(console);
-    GameExportData data = {.console = console};
+    GameExportData data = {.console = console, .wasmShared = params.wasmshared != 0};
     strcpy(data.filename, name);
 
     // The directory this build's assets live in: a release asks for its tag
@@ -2635,10 +2636,12 @@ static bool patchHtmlTitle(char* page, const char* title)
     return true;
 }
 
-static bool patchHtmlArgument(char* page)
+static bool patchHtmlArgument(char* page, bool wasmShared)
 {
     static const char find[] = "arguments: []";
-    static const char repl[] = "arguments: ['cart.tic']";
+    // wasmSharedMemory: the web player runs a wasm cart as a second wasm
+    // module over its own memory instead of in wasm3 (wasm_shared.c)
+    const char* repl = wasmShared ? "arguments: ['cart.tic'], wasmSharedMemory: true" : "arguments: ['cart.tic']";
 
     // anchored at the Module object, not the first match anywhere: a comment
     // that happens to spell the marker out would otherwise take the patch,
@@ -2705,7 +2708,7 @@ static void onHtmlPageGet(const net_get_data* data)
     char escaped[TICNAME_MAX * 6];
     htmlEscape(escaped, sizeof escaped, title);
 
-    bool errorOccurred = !patchHtmlTitle(page, escaped) || !patchHtmlArgument(page);
+    bool errorOccurred = !patchHtmlTitle(page, escaped) || !patchHtmlArgument(page, exportData->wasmShared);
 
     const char* zipPath = tic_fs_path(console->fs, filename);
 
@@ -3817,7 +3820,9 @@ static void onWebLoginCommand(Console* console)
         "Export cart to HTML,\n"                                                        \
         "native build (win linux linuxarm mac macintel),\n"                                           \
         "export sprites/map/... as a .png image "                                       \
-        "or export sfx and music to .wav files.",                                       \
+        "or export sfx and music to .wav files.\n"                                       \
+        "html wasmshared=1: a wasm cart runs on the browser's own wasm engine "         \
+        "over the player's memory, instead of in wasm3.",                               \
         "\nexport [" EXPORT_CMD_LIST(EXPORT_CMD_DEF) "] "                            \
         "<file> [" EXPORT_KEYS_LIST(EXPORT_KEYS_DEF) "]" ,                           \
         onExportCommand,                                                                \

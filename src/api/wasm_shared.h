@@ -3,7 +3,7 @@
 
 #include "core/core.h"
 
-// the page opted in (Module.wasmSharedMemory or Module.cartWasmUrl)
+// the exported page opted in: `export html <file> wasmshared=1`
 bool tic_wasm_shared_requested(void);
 
 bool tic_wasm_shared_init(tic_mem* tic, const char* code);

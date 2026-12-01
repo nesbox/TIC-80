@@ -40,8 +40,8 @@ typedef float f32;
 
 #if defined(__EMSCRIPTEN__)
 // The web build carries two runtimes for this script: wasm3 here and the
-// browser's own engine over shared memory (wasm_shared.c), chosen per page at
-// run time. The wasm3 callbacks get their own names; the script's entries
+// browser's own engine over shared memory (wasm_shared.c), chosen per exported page at
+// run time (`export html <file> wasmshared=1`). The wasm3 callbacks get their own names; the script's entries
 // further down dispatch.
 #include "wasm_shared.h"
 #define initWasm initWasm3
