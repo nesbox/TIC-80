@@ -77,7 +77,7 @@ png_img png_read(png_buffer buf, png_buffer* cart)
     }
 
     PngStream stream = {.buffer = buf};
-    u8* volatile pixels = NULL;
+    png_rgba* volatile pixels = NULL;
     png_bytep* volatile rows = NULL;
 
     // A broken file ends the read here instead of aborting inside libpng.
@@ -126,11 +126,11 @@ png_img png_read(png_buffer buf, png_buffer* cart)
     const size_t height = (size_t)res.height;
 
     if(res.width <= 0 || res.height <= 0 ||
-       width > SIZE_MAX / RGBA_SIZE / height ||
+       width > SIZE_MAX / sizeof(png_rgba) / height ||
        height > SIZE_MAX / sizeof(png_bytep))
         png_error(png, "PNG dimensions too large");
 
-    pixels = malloc(RGBA_SIZE * width * height);
+    pixels = malloc(width * height * sizeof(png_rgba));
     rows = (png_bytep*)malloc(sizeof(png_bytep) * height);
 
     if(!pixels || !rows)
@@ -269,6 +269,9 @@ png_buffer png_encode(png_buffer cover, png_buffer cart)
 {
     png_img png = png_read(cover, NULL);
 
+    if(!png.data)
+        return (png_buffer){0};
+
     const s32 cartBits = cart.size * BITS_IN_BYTE;
     const s32 coverSize = png.width * png.height * RGBA_SIZE - HEADER_SIZE;
     Header header = {.bits = CLAMP(ceildiv(cartBits, coverSize), 1, BITS_IN_BYTE), .size = cart.size};
@@ -311,7 +314,7 @@ png_buffer png_decode(png_buffer cover)
     // otherwise fallback to steganography
     if(png.data)
     {
-        Header header;
+        Header header = {0};
 
         for(s32 i = 0; i < (s32)HEADER_SIZE; i++)
             bitcpy(header.data, i * HEADER_BITS, png.data, i << 3, HEADER_BITS);

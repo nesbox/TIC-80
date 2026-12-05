@@ -528,8 +528,11 @@ static void testImportScreenErrors(void)
     assert(ask.kind == CONSOLE_ASK_CART_LOADED);
     hostAnswer(host, (ConsoleAnswer){.name = ""});
 
-    png_img img = {.width = 2, .height = 2, .pixels = calloc(4, sizeof(png_rgba))};
+    png_rgba* pixels = calloc(4, sizeof(png_rgba));
+    assert(pixels);
+    png_img img = {.width = 2, .height = 2, .pixels = pixels};
     png_buffer png = png_write(img, (png_buffer){NULL, 0});
+    free(pixels);
     assert(png.data);
 
     bool saved = false;
@@ -537,7 +540,6 @@ static void testImportScreenErrors(void)
     assert(saved);
 
     free(png.data);
-    free(img.pixels);
 
     hostTick(host);
     assert(said(host, "small.png is 2x2, need 240x136"));
