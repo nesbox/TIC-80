@@ -92,7 +92,7 @@ fi
 
 if [ "$ASAN" = true ]; then
   DEBUG=true
-  DEBUG_FLAGS="-DBUILD_NO_OPTIMIZATION=On -DBUILD_ASAN_DEBUG=On"
+  DEBUG_FLAGS="$DEBUG_FLAGS -DBUILD_NO_OPTIMIZATION=On -DBUILD_ASAN_DEBUG=On"
 fi
 
 if [ "$PRO" = true ]; then
@@ -101,6 +101,7 @@ fi
 
 if [ "$DEBUG" = true ]; then
   BUILD_TYPE="Debug"
+  DEBUG_FLAGS="$DEBUG_FLAGS -DCMAKE_C_FLAGS_DEBUG=-g3 -DCMAKE_CXX_FLAGS_DEBUG=-g3"
 fi
 
 if [ "$STATIC" = true ]; then
