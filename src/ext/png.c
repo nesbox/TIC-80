@@ -26,6 +26,8 @@
 
 #include <string.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <setjmp.h>
 #include <png.h>
 #include "tic_assert.h"
 
@@ -46,6 +48,10 @@ typedef struct
 static void pngReadCallback(png_structp png, png_bytep out, png_size_t size)
 {
     PngStream* stream = png_get_io_ptr(png);
+
+    if(size > (size_t)stream->buffer.size - stream->pos)
+        png_error(png, "unexpected end of PNG");
+
     memcpy(out, stream->buffer.data + stream->pos, size);
     stream->pos += size;
 }
@@ -54,81 +60,115 @@ png_img png_read(png_buffer buf, png_buffer* cart)
 {
     png_img res = {0};
 
-    if(png_sig_cmp(buf.data, 0, 8) == 0)
+    if(!buf.data || buf.size < 8 || png_sig_cmp(buf.data, 0, 8) != 0)
+        return res;
+
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+
+    if(!png)
+        return res;
+
+    png_infop info = png_create_info_struct(png);
+
+    if(!info)
     {
-        png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-        png_infop info = png_create_info_struct(png);
-
-        PngStream stream = {.buffer = buf};
-
-        png_set_read_fn(png, &stream, pngReadCallback);
-        png_read_info(png, info);
-
-        res.width = png_get_image_width(png, info);
-        res.height = png_get_image_height(png, info);
-        s32 colorType = png_get_color_type(png, info);
-        s32 bitDepth = png_get_bit_depth(png, info);
-
-        if(bitDepth == 16)
-            png_set_strip_16(png);
-
-        if(colorType == PNG_COLOR_TYPE_PALETTE)
-            png_set_palette_to_rgb(png);
-
-        // PNG_COLOR_TYPE_GRAY_ALPHA is always 8 or 16bit depth.
-        if(colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8)
-            png_set_expand_gray_1_2_4_to_8(png);
-
-        if(png_get_valid(png, info, PNG_INFO_tRNS))
-            png_set_tRNS_to_alpha(png);
-
-        // These colorType don't have an alpha channel then fill it with 0xff.
-        if(colorType == PNG_COLOR_TYPE_RGB ||
-           colorType == PNG_COLOR_TYPE_GRAY ||
-           colorType == PNG_COLOR_TYPE_PALETTE)
-            png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
-
-        if(colorType == PNG_COLOR_TYPE_GRAY ||
-           colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
-            png_set_gray_to_rgb(png);
-
-        png_read_update_info(png, info);
-
-        res.data = malloc(RGBA_SIZE * res.width * res.height);
-        png_bytep* rows = (png_bytep*)malloc(sizeof(png_bytep) * res.height);
-
-        for(s32 i = 0; i < res.height; i++)
-            rows[i] = res.data + res.width * i * RGBA_SIZE;
-
-        png_read_image(png, rows);
-
-        free(rows);
-
-        // Read in cartridge data from chunk if possible
-        if(cart)
-        {
-            png_unknown_chunkp unknowns = NULL;
-            int num_unknowns;
-
-            png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, EXTRA_CHUNK, 1);
-            png_read_end(png, info);
-            num_unknowns = png_get_unknown_chunks(png, info, &unknowns);
-            for(s32 i = 0; i < num_unknowns; i++)
-                if(!memcmp(unknowns[i].name, EXTRA_CHUNK, 5))
-                {
-                    cart->size = (s32)(unknowns[i].size);
-                    cart->data = (u8*)malloc(cart->size);
-                    if(cart->data)
-                        memcpy(cart->data, unknowns[i].data, cart->size);
-                    else
-                        cart->size = 0;
-                    break;
-                }
-        }
-
-        png_destroy_read_struct(&png, &info, NULL);
+        png_destroy_read_struct(&png, NULL, NULL);
+        return res;
     }
 
+    PngStream stream = {.buffer = buf};
+    u8* volatile pixels = NULL;
+    png_bytep* volatile rows = NULL;
+
+    // A broken file ends the read here instead of aborting inside libpng.
+    if(setjmp(png_jmpbuf(png)))
+    {
+        free((void*)pixels);
+        free((void*)rows);
+        png_destroy_read_struct(&png, &info, NULL);
+        return (png_img){0};
+    }
+
+    png_set_read_fn(png, &stream, pngReadCallback);
+    png_read_info(png, info);
+
+    res.width = png_get_image_width(png, info);
+    res.height = png_get_image_height(png, info);
+    s32 colorType = png_get_color_type(png, info);
+    s32 bitDepth = png_get_bit_depth(png, info);
+
+    if(bitDepth == 16)
+        png_set_strip_16(png);
+
+    if(colorType == PNG_COLOR_TYPE_PALETTE)
+        png_set_palette_to_rgb(png);
+
+    // PNG_COLOR_TYPE_GRAY_ALPHA is always 8 or 16bit depth.
+    if(colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8)
+        png_set_expand_gray_1_2_4_to_8(png);
+
+    if(png_get_valid(png, info, PNG_INFO_tRNS))
+        png_set_tRNS_to_alpha(png);
+
+    // These colorType don't have an alpha channel then fill it with 0xff.
+    if(colorType == PNG_COLOR_TYPE_RGB ||
+       colorType == PNG_COLOR_TYPE_GRAY ||
+       colorType == PNG_COLOR_TYPE_PALETTE)
+        png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
+
+    if(colorType == PNG_COLOR_TYPE_GRAY ||
+       colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
+        png_set_gray_to_rgb(png);
+
+    png_read_update_info(png, info);
+
+    const size_t width = (size_t)res.width;
+    const size_t height = (size_t)res.height;
+
+    if(res.width <= 0 || res.height <= 0 ||
+       width > SIZE_MAX / RGBA_SIZE / height ||
+       height > SIZE_MAX / sizeof(png_bytep))
+        png_error(png, "PNG dimensions too large");
+
+    pixels = malloc(RGBA_SIZE * width * height);
+    rows = (png_bytep*)malloc(sizeof(png_bytep) * height);
+
+    if(!pixels || !rows)
+        png_error(png, "out of memory");
+
+    res.data = (u8*)pixels;
+
+    for(s32 i = 0; i < res.height; i++)
+        rows[i] = res.data + res.width * i * RGBA_SIZE;
+
+    png_read_image(png, rows);
+
+    free((void*)rows);
+    rows = NULL;
+
+    // Read in cartridge data from chunk if possible
+    if(cart)
+    {
+        png_unknown_chunkp unknowns = NULL;
+        int num_unknowns;
+
+        png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, EXTRA_CHUNK, 1);
+        png_read_end(png, info);
+        num_unknowns = png_get_unknown_chunks(png, info, &unknowns);
+        for(s32 i = 0; i < num_unknowns; i++)
+            if(!memcmp(unknowns[i].name, EXTRA_CHUNK, 5))
+            {
+                cart->size = (s32)(unknowns[i].size);
+                cart->data = (u8*)malloc(cart->size);
+                if(cart->data)
+                    memcpy(cart->data, unknowns[i].data, cart->size);
+                else
+                    cart->size = 0;
+                break;
+            }
+    }
+
+    png_destroy_read_struct(&png, &info, NULL);
     return res;
 }
 
@@ -290,6 +330,8 @@ png_buffer png_decode(png_buffer cover)
             return out;
         }
     }
+
+    free(png.data);
 
     return (png_buffer){0};
 }

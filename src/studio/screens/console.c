@@ -1105,12 +1105,31 @@ static void onLoaded(Console* console, const ConsoleAnswer* answer)
     commandDone(console);
 }
 
+static void printSectionLoaded(Console* console, const char* section)
+{
+    printBack(console, "\n");
+    printFront(console, section);
+    printBack(console, " loaded!\n");
+}
+
+static void onSectionLoaded(Console* console, const ConsoleAnswer* answer)
+{
+    (void)answer;
+    commandDone(console);
+}
+
 static void onCartLoaded(Console* console, const char* name, const char* section)
 {
     tic_api_reset(console->tic);
 
     // Replacing one section keeps the cart's name; a whole cart takes one.
-    askCart(console, section ? NULL : name, false, onLoaded);
+    if(section)
+    {
+        printSectionLoaded(console, section);
+        askCart(console, NULL, false, onSectionLoaded);
+    }
+    else
+        askCart(console, name, false, onLoaded);
 }
 
 static inline tic_cartridge* newCart()
@@ -2078,8 +2097,8 @@ static void onFileImported(Console* console, const char* filename, bool result)
     }
     else
     {
-        char buf[TICNAME_MAX + sizeof "error:  not imported :("];
-        sprintf(buf, "error: %s not imported :(", filename);
+        char buf[TICNAME_MAX + 64];
+        snprintf(buf, sizeof buf, "error: %s not imported :(", filename);
         printError(console, buf);
     }
 
@@ -2240,26 +2259,39 @@ static void onImport_code(Console* console, const char* name, const void* buffer
 static void onImport_screen(Console* console, const char* name, const void* buffer, s32 size, ImportParams params)
 {
     png_buffer png = {(u8*)buffer, size};
-    bool error = true;
-
     png_img img = png_read(png, NULL);
 
-    if(img.data) SCOPE(free(img.data))
-        {
-            if(img.width == TIC80_WIDTH && img.height == TIC80_HEIGHT)
-            {
-                tic_bank* bank = getBank(console, params.bank);
-                const tic_palette* pal = getPalette(console, params.bank, params.vbank);
+    if(!img.data)
+    {
+        char msg[TICNAME_MAX + 64];
+        snprintf(msg, sizeof msg, "error: %s is not a valid PNG file", name);
+        printNewLine(console);
+        printError(console, msg);
+        commandDone(console);
+        return;
+    }
 
-                s32 i = 0;
-                for(const png_rgba *pix = img.pixels, *end = pix + (TIC80_WIDTH * TIC80_HEIGHT); pix < end; pix++)
-                    tic_tool_poke4(bank->screen.data, i++, (u8)(tic_nearest_color(pal->colors, (tic_rgb*)pix, TIC_PALETTE_SIZE)));
+    if(img.width != TIC80_WIDTH || img.height != TIC80_HEIGHT)
+    {
+        char msg[TICNAME_MAX + 64];
+        snprintf(msg, sizeof msg, "error: %s is %dx%d, need %dx%d", name, img.width, img.height, TIC80_WIDTH, TIC80_HEIGHT);
+        printNewLine(console);
+        printError(console, msg);
+        commandDone(console);
+        free(img.data);
+        return;
+    }
 
-                error = false;
-            }
-        }
+    tic_bank* bank = getBank(console, params.bank);
+    const tic_palette* pal = getPalette(console, params.bank, params.vbank);
 
-    onFileImported(console, name, !error);
+    s32 i = 0;
+    for(const png_rgba *pix = img.pixels, *end = pix + (TIC80_WIDTH * TIC80_HEIGHT); pix < end; pix++)
+        tic_tool_poke4(bank->screen.data, i++, (u8)(tic_nearest_color(pal->colors, (tic_rgb*)pix, TIC_PALETTE_SIZE)));
+
+    free(img.data);
+
+    onFileImported(console, name, true);
 }
 
 static void onImportCommand(Console* console)
@@ -2306,8 +2338,8 @@ static void onImportCommand(Console* console)
             }
         else
         {
-            char msg[TICNAME_MAX];
-            sprintf(msg, "\nerror, %s file not loaded", filename);
+            char msg[TICNAME_MAX + 64];
+            snprintf(msg, sizeof msg, "\nerror, %s file not loaded", filename);
             printError(console, msg);
             commandDone(console);
             return;
@@ -2343,8 +2375,8 @@ static void onFileExported(Console* console, const char* filename, bool result)
     }
     else
     {
-        char buf[TICNAME_MAX + sizeof "error:  not exported :("];
-        sprintf(buf, "error: %s not exported :(", filename);
+        char buf[TICNAME_MAX + 64];
+        snprintf(buf, sizeof buf, "error: %s not exported :(", filename);
         printError(console, buf);
     }
 

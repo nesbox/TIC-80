@@ -11,6 +11,7 @@
 #include "core/core.h"
 #include "fontmap.h"
 #include "tools.h"
+#include "ext/png.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -452,6 +453,137 @@ static void testLoad(void)
     tic_fs_delfile(host->fs, "smoke.tic");
 
     hostFree(host);
+}
+
+// A section load replaces one part and keeps the cart's name: the message says
+// which part, and points at no RUN.
+static void testLoadSection(void)
+{
+    Host* host = hostNew("load smoke.tic screen");
+    putCart(host, "smoke.tic");
+
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    host->view.cartChanged = true;
+
+    ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CONFIRM);
+    hostAnswer(host, (ConsoleAnswer){.yes = true});
+
+    ask = hostTake(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    assert(ask.name == NULL);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    assert(said(host, "screen loaded!"));
+    assert(!said(host, "use RUN"));
+
+    tic_fs_delfile(host->fs, "smoke.tic");
+
+    hostFree(host);
+}
+
+// A file the decoder rejects reports the file, whatever broke it.
+static void assertScreenImportRejected(const char* file, const void* data, s32 size)
+{
+    char cmd[TICNAME_MAX + sizeof "import screen "];
+    snprintf(cmd, sizeof cmd, "import screen %s", file);
+
+    Host* host = hostNew(cmd);
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    bool saved = false;
+    tic_fs_save(host->fs, file, data, size, onSaved, &saved);
+    assert(saved);
+
+    hostTick(host);
+
+    char message[TICNAME_MAX + 64];
+    snprintf(message, sizeof message, "%s is not a valid PNG file", file);
+    assert(said(host, message));
+    assert(!said(host, "not imported"));
+
+    tic_fs_delfile(host->fs, file);
+    hostFree(host);
+}
+
+// A screen import that fails says why: a file the decoder rejects, or one that
+// is not the screen's size.
+static void testImportScreenErrors(void)
+{
+    static const u8 NotPng[] = "not a png";
+    static const u8 ShortPng[] = "abc";
+    static const u8 CutPng[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00};
+
+    assertScreenImportRejected("bad.png", NotPng, sizeof NotPng - 1);
+    assertScreenImportRejected("abc.png", ShortPng, sizeof ShortPng - 1);
+    assertScreenImportRejected("cut.png", CutPng, sizeof CutPng);
+
+    Host* host = hostNew("import screen small.png");
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    png_img img = {.width = 2, .height = 2, .pixels = calloc(4, sizeof(png_rgba))};
+    png_buffer png = png_write(img, (png_buffer){NULL, 0});
+    assert(png.data);
+
+    bool saved = false;
+    tic_fs_save(host->fs, "small.png", png.data, png.size, onSaved, &saved);
+    assert(saved);
+
+    free(png.data);
+    free(img.pixels);
+
+    hostTick(host);
+    assert(said(host, "small.png is 2x2, need 240x136"));
+    assert(!said(host, "not imported"));
+
+    tic_fs_delfile(host->fs, "small.png");
+    hostFree(host);
+}
+
+// A full-size screen imports; the same file cut inside its image data fails
+// after the decoder has allocated the image.
+static void testImportScreenData(void)
+{
+    const s32 Pixels = TIC80_WIDTH * TIC80_HEIGHT;
+    png_img img = {.width = TIC80_WIDTH, .height = TIC80_HEIGHT, .pixels = calloc(Pixels, sizeof(png_rgba))};
+    assert(img.pixels);
+
+    for(s32 i = 0; i < Pixels; i++)
+        img.pixels[i] = (png_rgba){.r = (u8)i, .g = (u8)(i >> 8), .b = (u8)(i >> 16), .a = 0xff};
+
+    png_buffer png = png_write(img, (png_buffer){NULL, 0});
+    assert(png.data);
+    assert(png.size > 100);
+
+    free(img.pixels);
+
+    {
+        Host* host = hostNew("import screen full.png");
+        ConsoleAsk ask = hostTick(host);
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        bool saved = false;
+        tic_fs_save(host->fs, "full.png", png.data, png.size, onSaved, &saved);
+        assert(saved);
+
+        hostTick(host);
+        assert(said(host, "full.png imported :)"));
+
+        tic_fs_delfile(host->fs, "full.png");
+        hostFree(host);
+    }
+
+    assertScreenImportRejected("idat.png", png.data, png.size / 2);
+
+    free(png.data);
 }
 
 // The cart the console saves is the host's to write; the answer carries what
@@ -2412,6 +2544,9 @@ int main(void)
     testMoves();
     testConfirmNo();
     testLoad();
+    testLoadSection();
+    testImportScreenErrors();
+    testImportScreenData();
     testSave();
     testConfigDefault();
     testExportNative();
