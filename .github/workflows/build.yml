@@ -1753,6 +1753,31 @@ jobs:
           path: |
             build/bin/*
 
+      # The second web player for wasm carts: the cart as a real wasm module over
+      # the player's memory, not in wasm3 (BUILD_WASM_SHARED_MEMORY). `export html
+      # <file> wasmshared=1` asks for it: the universal stub, html-shared, and the
+      # wasm-only one, htmlwasm-shared. An artifact of its own, so that nothing
+      # reads these as the default stubs.
+      - name: Build shared-memory wasm players
+        run: |
+          set -euo pipefail
+          stage="$GITHUB_WORKSPACE/build/players-shared"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cd build
+          emcmake cmake -G Ninja -DBUILD_TOUCH_INPUT=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_ALL=ON -DBUILD_WASM_SHARED_MEMORY=ON .. --fresh
+          cmake --build . --parallel
+          cp bin/tic80.js bin/tic80.wasm "$stage/"
+          emcmake cmake -G Ninja -DBUILD_TOUCH_INPUT=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_EDITORS=OFF -DBUILD_SURF=OFF -DBUILD_WITH_ALL=OFF -DBUILD_WITH_WASM=ON -DBUILD_WASM_SHARED_MEMORY=ON -DTIC80_TARGET=tic80wasm-shared .. --fresh
+          cmake --build . --parallel
+          cp bin/tic80wasm-shared.js bin/tic80wasm-shared.wasm "$stage/"
+
+      - name: Deploy shared-memory wasm players
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: "tic80-html-shared"
+          path: build/players-shared/*
+
       # The site's players, an artifact of their own so that nothing reads
       # them as stubs: a directory per language, the loader already named
       # tic80.js. No gate of its own — wherever the players are built they are

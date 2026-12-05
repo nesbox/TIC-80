@@ -124,6 +124,7 @@
     macro(bank)                 \
     macro(vbank)                \
     macro(id)                   \
+    macro(wasmshared)           \
     ALONE_KEY(macro)
 // clang-format on
 
@@ -2464,7 +2465,6 @@ static void onNativeExportGet(const net_get_data* data)
 
 static void exportGame(Console* console, const char* name, const char* system, net_get_callback callback, ExportParams params)
 {
-    (void)params;
     printLine(console);
     GameExportData data = {.console = console};
     strcpy(data.filename, name);
@@ -2482,6 +2482,12 @@ static void exportGame(Console* console, const char* name, const char* system, n
     if(params.alone)
         strcat(url, tic_get_script(console->tic)->name);
 #endif
+
+    // The web player comes in two builds: wasm3 and, for wasm carts, the
+    // browser's own wasm engine over the player's memory (wasm_shared.c).
+    // wasmshared=1 asks for the second; the page is the same for both.
+    if(params.wasmshared && strcmp(system, "html") == 0)
+        strcat(url, "-shared");
 
     tic_net_get(console->net, url, callback, MOVE(data));
 }
@@ -3817,7 +3823,9 @@ static void onWebLoginCommand(Console* console)
         "Export cart to HTML,\n"                                                        \
         "native build (win linux linuxarm mac macintel),\n"                                           \
         "export sprites/map/... as a .png image "                                       \
-        "or export sfx and music to .wav files.",                                       \
+        "or export sfx and music to .wav files.\n"                                       \
+        "html wasmshared=1: the web player for wasm carts that runs them on the "       \
+        "browser's own wasm engine, instead of wasm3.",                                 \
         "\nexport [" EXPORT_CMD_LIST(EXPORT_CMD_DEF) "] "                            \
         "<file> [" EXPORT_KEYS_LIST(EXPORT_KEYS_DEF) "]" ,                           \
         onExportCommand,                                                                \
