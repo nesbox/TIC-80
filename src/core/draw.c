@@ -827,6 +827,55 @@ static s32 drawChar1(tic_core* core, const u8* rows, s32 x, s32 y, s32 scale, bo
     return width;
 }
 
+// A 4bpp glyph (font() on a sprite sheet) is a sprite tile, so drawTile() can draw it with its
+// fast paths for scale 1 and 2. The width trimming is drawChar()'s; the columns trimmed off are
+// fully transparent, so the whole tile drawn `start` columns to the left puts every visible
+// pixel where drawChar() would.
+static DRAW_NOINLINE s32 drawChar4(tic_core* core, tic_tileptr* font_char, s32 x, s32 y, s32 scale, bool fixed, u8* mapping)
+{
+    enum
+    {
+        Size = TIC_SPRITESIZE
+    };
+
+    const u8* ptr = font_char->ptr;
+    u32 offset = font_char->offset;
+
+#define GLYPH4(X, Y) tic_tool_peek4(ptr, offset + (u32)((X) + (Y) * Size))
+
+    s32 start = 0, end = Size;
+
+    if(!fixed)
+    {
+        for(; start < Size; start++)
+        {
+            s32 j = 0;
+            while(j < Size && mapping[GLYPH4(start, j)] == TRANSPARENT_COLOR)
+                j++;
+            if(j < Size)
+                break;
+        }
+
+        for(; end > start; end--)
+        {
+            s32 j = 0;
+            while(j < Size && mapping[GLYPH4(end - 1, j)] == TRANSPARENT_COLOR)
+                j++;
+            if(j < Size)
+                break;
+        }
+    }
+
+#undef GLYPH4
+
+    s32 width = end - start;
+
+    if(!EARLY_CLIP(x, y, Size * scale, Size * scale))
+        drawTile(core, font_char, x - start * scale, y, mapping, scale, tic_no_flip, tic_no_rotate);
+
+    return width;
+}
+
 static s32 drawChar(tic_core* core, tic_tileptr* font_char, s32 x, s32 y, s32 scale, bool fixed, u8* mapping)
 {
 
@@ -901,6 +950,8 @@ static s32 drawChar(tic_core* core, tic_tileptr* font_char, s32 x, s32 y, s32 sc
 
 static s32 drawText(tic_core* core, tic_tilesheet* font_face, const char* text, s32 x, s32 y, s32 width, s32 height, bool fixed, u8* mapping, s32 scale, s32 offset)
 {
+    const tic_blit_segment* segment = font_face->segment;
+    const bool is4bpp = segment->tile_width == TIC_SPRITESIZE && segment->ptr_size == sizeof(tic_tile);
     s32 pos = x;
     s32 MAX = x;
     u8 sym = 0;
@@ -918,7 +969,8 @@ static s32 drawText(tic_core* core, tic_tilesheet* font_face, const char* text, 
         else
         {
             tic_tileptr font_char = tic_tilesheet_gettile(font_face, offset + sym, true);
-            s32 size = drawChar(core, &font_char, pos, y, scale, fixed, mapping);
+            s32 size = is4bpp && scale <= 2 ? drawChar4(core, &font_char, pos, y, scale, fixed, mapping)
+                                            : drawChar(core, &font_char, pos, y, scale, fixed, mapping);
             pos += ((!fixed && size) ? size + 1 : width) * scale;
         }
     }
