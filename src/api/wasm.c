@@ -623,7 +623,7 @@ m3ApiRawFunction(wasmtic_peek)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(int8_t);
+    m3ApiReturnType(int32_t);
 
     m3ApiGetArg(int32_t, address);
     m3ApiGetArg(int8_t, bits);
@@ -638,7 +638,7 @@ m3ApiRawFunction(wasmtic_peek4)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(int8_t);
+    m3ApiReturnType(int32_t);
 
     m3ApiGetArg(int32_t, address);
 
@@ -652,7 +652,7 @@ m3ApiRawFunction(wasmtic_peek2)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(int8_t);
+    m3ApiReturnType(int32_t);
 
     m3ApiGetArg(int32_t, address);
 
@@ -666,7 +666,7 @@ m3ApiRawFunction(wasmtic_peek1)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(int8_t);
+    m3ApiReturnType(int32_t);
 
     m3ApiGetArg(int32_t, address);
 
@@ -775,7 +775,7 @@ m3ApiRawFunction(wasmtic_pix)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(u8);
+    m3ApiReturnType(int32_t);
 
     m3ApiGetArg(int32_t, x);
     m3ApiGetArg(int32_t, y);
@@ -1218,7 +1218,7 @@ m3ApiRawFunction(wasmtic_vbank)
 {
     (void)_ctx;
     (void)_mem;
-    m3ApiReturnType(int8_t);
+    m3ApiReturnType(int32_t);
     m3ApiGetArg(int8_t, bank);
 
     tic_core* core = getWasmCore(runtime);
