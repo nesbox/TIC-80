@@ -1837,6 +1837,83 @@ static void testErrorLine(void)
     }
 }
 
+static void testSelectionDragScroll(void)
+{
+    char src[2048];
+    buildManyLines(src, sizeof src, 200, false);
+
+    setup(src);
+
+    // The menubar's band above the code area; the pointer can leave the area
+    // upward without wrapping the byte-sized mouse y.
+    View.editorTop = 10;
+    frame();
+
+    const s32 x = 100;
+    const s32 row = 10;
+    const s32 height = TIC80_HEIGHT - View.editorTop - STUDIO_TEXT_HEIGHT;
+
+    Code_.scroll.y = 100;
+    frame();
+
+    Tic->ram->input.mouse.relative = false;
+    Tic->ram->input.mouse.x = TIC80_OFFSET_LEFT + x;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + View.editorTop + row * STUDIO_TEXT_HEIGHT;
+
+    Mouse[tic_mouse_left] = (MouseState){
+        .down = true,
+        .click = true,
+        .start = {x, View.editorTop + row * STUDIO_TEXT_HEIGHT},
+        .end = {x, View.editorTop + row * STUDIO_TEXT_HEIGHT},
+    };
+    frame();
+
+    // The press anchors the selection on line 110.
+    assert(Code_.text.cursor.selection >= getPosByLine(Tic->cart.code.data, 100 + row));
+    assert(Code_.text.cursor.selection < getPosByLine(Tic->cart.code.data, 100 + row + 1));
+
+    // Dragging above the top edge scrolls the view and extends the selection.
+    // The menubar owns the pointer up there; the drag still belongs to the
+    // editor.
+    View.frame.pointerOwned = true;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + 2;
+    Mouse[tic_mouse_left].end = (tic_point){x, 2};
+    frame();
+
+    assert(Code_.scroll.y == 99);
+    View.frame.pointerOwned = false;
+
+    s32 line = 0;
+    codeGetPos(&Code_, NULL, &line);
+    assert(line == 99);
+
+    // Dragging below the bottom edge scrolls the other way.
+    memset(Mouse, 0, sizeof Mouse);
+    Mouse[tic_mouse_left] = (MouseState){
+        .down = true,
+        .click = true,
+        .start = {x, View.editorTop + 5 * STUDIO_TEXT_HEIGHT},
+        .end = {x, View.editorTop + 5 * STUDIO_TEXT_HEIGHT},
+    };
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + View.editorTop + 5 * STUDIO_TEXT_HEIGHT;
+    frame();
+
+    Code_.scroll.y = 100;
+    Tic->ram->input.mouse.y = TIC80_OFFSET_TOP + View.editorTop + height + 3;
+    Mouse[tic_mouse_left].end = (tic_point){x, View.editorTop + height + 3};
+    frame();
+
+    assert(Code_.scroll.y == 101);
+
+    codeGetPos(&Code_, NULL, &line);
+    assert(line == 117);
+
+    memset(Mouse, 0, sizeof Mouse);
+    frame();
+
+    puts("selection drag scroll ok");
+}
+
 int main(void)
 {
     Tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -1865,6 +1942,7 @@ int main(void)
     testMinimapFitDrag();
     testViewSlide();
     testErrorLine();
+    testSelectionDragScroll();
 
     free(Clipboard);
     tic_core_close(Tic);

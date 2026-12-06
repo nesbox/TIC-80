@@ -1842,7 +1842,13 @@ static void processMouse(Code* code)
     getWidths(code, &gutterWidth, &codeWidth);
     tic_rect rect = {gutterWidth, code->view->editorTop, codeWidth, getCodeHeight(code)};
 
-    if(mousePos(code, &rect))
+    // A selection drag that started here keeps going once the pointer leaves
+    // the panel — the menubar's band included — so the view can scroll past
+    // its top and bottom edges.
+    const bool over = mousePos(code, &rect);
+    const bool selecting = mouseDown(code, &rect, tic_mouse_left);
+
+    if(over || selecting)
     {
         bool useDrag = mouseDown(code, &rect, tic_mouse_right);
         ui_cursor(code->tic, useDrag ? tic_cursor_hand : tic_cursor_ibeam);
@@ -1881,10 +1887,17 @@ static void processMouse(Code* code)
                     s32 my = tic_api_mouse(tic).y;
 
                     s32 x = (mx - rect.x) / getFontWidth(code);
-                    s32 y = (my - rect.y) / STUDIO_TEXT_HEIGHT;
+                    s32 y = (my - rect.y) / STUDIO_TEXT_HEIGHT + code->scroll.y;
+
+                    // Past an edge, aim one line outside the visible band so
+                    // updateEditor scrolls the view toward the pointer.
+                    if(my < rect.y)
+                        y = code->scroll.y - 1;
+                    else if(my >= rect.y + rect.h)
+                        y = code->scroll.y + getCodeTextHeight(code);
 
                     char* position = code->text.cursor.position;
-                    setCursorPositionVisual(code, x + code->scroll.x, y + code->scroll.y);
+                    setCursorPositionVisual(code, x + code->scroll.x, MAX(y, 0));
 
                     if(tic_api_key(tic, tic_key_shift))
                     {
