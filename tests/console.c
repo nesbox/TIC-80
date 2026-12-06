@@ -455,6 +455,65 @@ static void testLoad(void)
     hostFree(host);
 }
 
+// A command's error marks the console; a clean command does not. The CLI run
+// turns the mark into its exit status.
+static void testCommandFailure(void)
+{
+    {
+        Host* host = hostNew("load no-such-cart.tic");
+        ConsoleAsk ask = hostTick(host);
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        hostTick(host);
+        assert(console_failed(host->console));
+        hostFree(host);
+    }
+
+    {
+        Host* host = hostNew("help ls");
+        ConsoleAsk ask = hostTick(host);
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        hostTick(host);
+        assert(!console_failed(host->console));
+        hostFree(host);
+    }
+
+    {
+        Host* host = hostNew("load");
+        ConsoleAsk ask = hostTick(host);
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        hostTick(host);
+        assert(console_failed(host->console));
+        hostFree(host);
+    }
+
+    {
+        Host* setup = hostNew(NULL);
+        static const u8 Data = 0;
+        bool saved = false;
+        tic_fs_save(setup->fs, "not-a-folder.tic", &Data, 1, onSaved, &saved);
+        assert(saved);
+        hostFree(setup);
+    }
+
+    {
+        Host* host = hostNew("cd not-a-folder.tic");
+        ConsoleAsk ask = hostTick(host);
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        hostTick(host);
+        assert(console_failed(host->console));
+        tic_fs_delfile(host->fs, "not-a-folder.tic");
+        hostFree(host);
+    }
+}
+
 // A section load replaces one part and keeps the cart's name: the message says
 // which part, and points at no RUN.
 static void testLoadSection(void)
@@ -2624,6 +2683,7 @@ int main(void)
     testMoves();
     testConfirmNo();
     testLoad();
+    testCommandFailure();
     testLoadSection();
     testImportScreenErrors();
     testImportScreenData();

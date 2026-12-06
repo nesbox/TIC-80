@@ -1710,24 +1710,27 @@ static bool cli_requested(s32 argc, char** argv)
     return false;
 }
 
-// The console-only run: the studio's commands over the ticks, no window. False
-// when the studio says the flag was another option's value after all.
-static bool run_cli(void)
+// The console-only run: the studio's commands over the ticks, no window. A
+// negative result means the studio says the flag was another option's value
+// after all; otherwise it is the process status, set by the console's errors.
+static int run_cli(void)
 {
     Studio* studio = create_studio(1);
 
     if(!studio_config(studio)->cli)
     {
         studio_delete(studio);
-        return false;
+        return -1;
     }
 
     while(!studio_alive(studio))
         studio_tick(studio, platform.input);
 
+    const int status = studio_failed(studio) ? 1 : 0;
+
     studio_delete(studio);
 
-    return true;
+    return status;
 }
 
 #if defined(_WIN32)
@@ -1799,8 +1802,13 @@ int main(int argc, char* argv[])
     const bool command = command_requested(argc, argv);
 #endif
 
-    if(cli && run_cli())
-        return 0;
+    if(cli)
+    {
+        const int status = run_cli();
+
+        if(status >= 0)
+            return status;
+    }
 
 #if defined(_WIN32)
     win32_console_detach_if_gui(cli || command);

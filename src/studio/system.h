@@ -192,6 +192,7 @@ extern "C"
     // A pad came or went; the studio puts it on its message bar.
     void studio_gamepad(Studio* studio, bool connected);
     bool studio_alive(Studio* studio);
+    bool studio_failed(Studio* studio);
     void studio_exit(Studio* studio);
     void studio_delete(Studio* studio);
     const StudioConfig* studio_config(const Studio* studio);
