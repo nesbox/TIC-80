@@ -206,6 +206,7 @@ struct Console
     } login;
 #endif
     bool fsPending; // the command's filesystem operation has not answered yet
+    bool failed;    // a command failed or was refused; the CLI run exits non-zero
 
     // The flow that asked, picking itself up when the answer comes.
     void (*onAnswer)(Console*, const ConsoleAnswer*);
@@ -300,6 +301,7 @@ void console_answer(Console* console, const ConsoleAnswer* answer);
 void console_done(Console* console);
 void console_refresh(Console* console);
 bool console_active(const Console* console);
+bool console_failed(const Console* console);
 void console_trace(Console* console, const char* text, u8 color);
 void console_error(Console* console, const char* info);
 s32 console_error_line(const Console* console);

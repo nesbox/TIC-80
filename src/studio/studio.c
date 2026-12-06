@@ -3591,6 +3591,16 @@ bool studio_alive(Studio* studio)
     return studio->alive;
 }
 
+bool studio_failed(Studio* studio)
+{
+#if defined(BUILD_EDITORS)
+    return studio->console && console_failed(studio->console);
+#else
+    (void)studio;
+    return false;
+#endif
+}
+
 #if defined(TIC_MODULE_EXT)
 static bool onEnumModule(const char* name, const char* title, const char* hash, s32 id, void* data, bool dir)
 {

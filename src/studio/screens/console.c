@@ -745,6 +745,7 @@ static void printLink(Console* console, const char* text)
 
 static void printError(Console* console, const char* text)
 {
+    console->failed = true;
     consolePrint(console, text, CONSOLE_ERROR_TEXT_COLOR);
 }
 
@@ -1342,6 +1343,7 @@ static void onLoadCommandConfirmed(Console* console, const void* data)
         return;
     }
 
+    console->failed = true;
     printUsage(console, console->desc->command);
     commandDone(console);
 }
@@ -1813,7 +1815,7 @@ static void onChangeDirectoryDone(const fs_item* item, fs_result result, void* d
     if(result.code != FS_OK)
         printFsError(console, result);
     else if(!item->dir)
-        printBack(console, "\nnot a folder");
+        printError(console, "\nnot a folder");
     else
     {
         // An absolute name enters a mount: the cwd is the root, then the name.
@@ -2053,6 +2055,9 @@ static void onConfigCommand(Console* console)
                     return;
                 }
             }
+
+            printError(console, "\nunknown parameter:\n");
+            printError(console, console->desc->params[1].key);
         }
         else
         {
@@ -3546,14 +3551,14 @@ static void onLoginAnswer(account_pairing_state state, const char* text, void* d
             printLine(console);
             break;
         case account_pairing_denied:
-            printBack(console, "\nthe pairing was denied\n");
+            printError(console, "\nthe pairing was denied\n");
             break;
         case account_pairing_expired:
-            printBack(console, "\nthe code expired, run `login` again\n");
+            printError(console, "\nthe code expired, run `login` again\n");
             break;
         case account_pairing_error:
             printBack(console, "\n");
-            printBack(console, text && text[0] ? text : "the network is unavailable");
+            printError(console, text && text[0] ? text : "the network is unavailable");
             printBack(console, "\n");
             break;
     }
@@ -5925,6 +5930,11 @@ void console_refresh(Console* console)
 bool console_active(const Console* console)
 {
     return console->active;
+}
+
+bool console_failed(const Console* console)
+{
+    return console->failed;
 }
 
 bool console_replay(Console* console)

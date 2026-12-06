@@ -2319,12 +2319,16 @@ static s32 start(s32 argc, char** argv, const char* folder)
 
     platform.studio = studio_create(argc, argv, TIC80_SAMPLERATE, SCREEN_FORMAT, folder, determineMaximumScale(), detect_keyboard_layout());
 
+    int status = 0;
+
     SCOPE(studio_delete(platform.studio))
     {
         if(studio_config(platform.studio)->cli)
         {
             while(!studio_alive(platform.studio))
                 studio_tick(platform.studio, platform.input);
+
+            status = studio_failed(platform.studio) ? 1 : 0;
         }
         else
         {
@@ -2416,7 +2420,7 @@ static s32 start(s32 argc, char** argv, const char* folder)
         }
     }
 
-    return 0;
+    return status;
 }
 
 #if defined(__EMSCRIPTEN__)
