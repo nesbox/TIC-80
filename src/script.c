@@ -93,28 +93,44 @@ extern tic_script EXPORT_SCRIPT(Gravity);
 static const tic_script* Scripts[MAX_SUPPORTED_LANGS + 1] =
     {
 #if defined(TIC_RUNTIME_STATIC)
-#if defined(TIC_BUILD_WITH_LUA)
-        &EXPORT_SCRIPT(Lua),
+#if defined(TIC_BUILD_WITH_FENNEL)
+        &EXPORT_SCRIPT(Fennel),
 #endif
 
-#if defined(TIC_BUILD_WITH_RUBY)
-        &EXPORT_SCRIPT(Ruby),
+#if defined(TIC_BUILD_WITH_FORTH)
+        &EXPORT_SCRIPT(Forth),
+#endif
+
+#if defined(TIC_BUILD_WITH_GRAVITY)
+        &EXPORT_SCRIPT(Gravity),
+#endif
+
+#if defined(TIC_BUILD_WITH_JANET)
+        &EXPORT_SCRIPT(Janet),
 #endif
 
 #if defined(TIC_BUILD_WITH_JS)
         &EXPORT_SCRIPT(Js),
 #endif
 
+#if defined(TIC_BUILD_WITH_LUA)
+        &EXPORT_SCRIPT(Lua),
+#endif
+
+#if defined(TIC_BUILD_WITH_MINISCRIPT)
+        &EXPORT_SCRIPT(MiniScript),
+#endif
+
 #if defined(TIC_BUILD_WITH_MOON)
         &EXPORT_SCRIPT(Moon),
 #endif
 
-#if defined(TIC_BUILD_WITH_YUE)
-        &EXPORT_SCRIPT(Yue),
+#if defined(TIC_BUILD_WITH_PYTHON)
+        &EXPORT_SCRIPT(Python),
 #endif
 
-#if defined(TIC_BUILD_WITH_FENNEL)
-        &EXPORT_SCRIPT(Fennel),
+#if defined(TIC_BUILD_WITH_RUBY)
+        &EXPORT_SCRIPT(Ruby),
 #endif
 
 #if defined(TIC_BUILD_WITH_SCHEME)
@@ -125,32 +141,16 @@ static const tic_script* Scripts[MAX_SUPPORTED_LANGS + 1] =
         &EXPORT_SCRIPT(Squirrel),
 #endif
 
-#if defined(TIC_BUILD_WITH_WREN)
-        &EXPORT_SCRIPT(Wren),
-#endif
-
 #if defined(TIC_BUILD_WITH_WASM)
         &EXPORT_SCRIPT(Wasm),
 #endif
 
-#if defined(TIC_BUILD_WITH_JANET)
-        &EXPORT_SCRIPT(Janet),
+#if defined(TIC_BUILD_WITH_WREN)
+        &EXPORT_SCRIPT(Wren),
 #endif
 
-#if defined(TIC_BUILD_WITH_PYTHON)
-        &EXPORT_SCRIPT(Python),
-#endif
-
-#if defined(TIC_BUILD_WITH_MINISCRIPT)
-        &EXPORT_SCRIPT(MiniScript),
-#endif
-
-#if defined(TIC_BUILD_WITH_FORTH)
-        &EXPORT_SCRIPT(Forth),
-#endif
-
-#if defined(TIC_BUILD_WITH_GRAVITY)
-        &EXPORT_SCRIPT(Gravity),
+#if defined(TIC_BUILD_WITH_YUE)
+        &EXPORT_SCRIPT(Yue),
 #endif
 
 #endif
@@ -231,9 +231,7 @@ static int compareScripts(const void* a, const void* b)
     const tic_script* script1 = *(const tic_script**)a;
     const tic_script* script2 = *(const tic_script**)b;
 
-    if(script1->id < script2->id) return -1;
-    if(script1->id > script2->id) return 1;
-    return 0;
+    return strcmp(script1->name, script2->name);
 }
 
 void tic_add_script(const tic_script* script)
@@ -298,5 +296,12 @@ const tic_script* tic_get_script(tic_mem* memory)
 
     static const tic_script empty = {0};
 
-    return *Scripts ? *Scripts : &empty;
+    // The default is the lowest id (Lua), not the first name in the menu.
+    const tic_script* fallback = NULL;
+
+    FOREACH_LANG(script)
+    if(!fallback || script->id < fallback->id)
+        fallback = script;
+
+    return fallback ? fallback : &empty;
 }
