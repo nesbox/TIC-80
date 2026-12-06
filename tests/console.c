@@ -1283,6 +1283,12 @@ static void testExportHelp(void)
     assert(strstr(text, "| 15/16 | `0xEFFF` |"));
     assert(!strstr(text, "$FILL_PATTERNS$"));
 
+    // The platform-only commands are in the document, after the table.
+    const char* commands = strstr(text, "## Console commands");
+    const char* note = strstr(text, "also have `add <file>`");
+    const char* api = strstr(text, "## API functions");
+    assert(commands && note && api && commands < note && note < api);
+
     free(text);
     tic_fs_delfile(host->fs, "smoke.md");
 
@@ -2541,6 +2547,78 @@ static void testSiteAbsoluteCd(void)
     puts("console site absolute cd ok");
 }
 
+// A file listing longer than one screen is not cut off by the tab-complete
+// buffer: every name reaches the hint.
+static void testTabCompleteLongList(void)
+{
+    enum
+    {
+        Files = 80
+    };
+
+    Host* host = hostNewAt(consoleRoot(), NULL);
+    hostBoot(host);
+
+    char names[Files][TICNAME_MAX];
+    static const u8 Data = 0;
+
+    for(s32 i = 0; i < Files; i++)
+    {
+        snprintf(names[i], sizeof names[i], "tabtest%02d.tic", i);
+
+        bool saved = false;
+        tic_fs_save(host->fs, names[i], &Data, 1, onSaved, &saved);
+        assert(saved);
+    }
+
+    tic_sys_clipboard_set("load ");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_NONE);
+
+    pressKey(host, tic_key_tab, 0);
+    hostTick(host);
+
+    // The first Tab inserts the shared prefix; the second lists the options.
+    pressKey(host, tic_key_tab, 0);
+    hostTick(host);
+
+    for(s32 i = 0; i < Files; i++)
+        assert(said(host, names[i]));
+
+    free(Clipboard);
+    Clipboard = NULL;
+
+    hostFreeEx(host);
+}
+
+#if defined(TIC_MODULE_EXT)
+// Shared builds register their languages at run time; the menu sorts by name
+// and the default is the lowest id (Lua).
+static void testScriptOrder(void)
+{
+    static const tic_script Early = {.id = 250, .name = "aaa"};
+    tic_add_script(&Early);
+
+    const tic_script** scripts = tic_scripts();
+    const tic_script* fallback = scripts[0];
+
+    assert(strcmp(fallback->name, "aaa") == 0);
+
+    for(s32 i = 1; scripts[i]; i++)
+    {
+        assert(strcmp(scripts[i - 1]->name, scripts[i]->name) < 0);
+
+        if(scripts[i]->id < fallback->id)
+            fallback = scripts[i];
+    }
+
+#if defined(TIC_BUILD_WITH_LUA)
+    assert(strcmp(fallback->name, "lua") == 0);
+#endif
+}
+#endif
+
 int main(void)
 {
     testMoves();
@@ -2595,6 +2673,10 @@ int main(void)
     testFakeInline();
     testFakeLoad();
     testFakeSession();
+    testTabCompleteLongList();
+#if defined(TIC_MODULE_EXT)
+    testScriptOrder();
+#endif
 
     puts("moves ok / confirm ok / load ok / save ok / config ok / export ok / replay ok / run / help fill / help ram / error link / fs ok");
 
