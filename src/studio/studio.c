@@ -3119,15 +3119,16 @@ static void blitCursor(Studio* studio)
     if(studio->mouse.idle < CURSOR_HIDE_TICKS && tic->input.mouse && !m->relative && (s32)m->y < TIC80_FULLHEIGHT)
     {
         s32 sprite = CLAMP(cursorSprite(studio), 0, TIC_BANK_SPRITES - 1);
-        const tic_bank* bank = &tic->cart.bank0;
-        const tic_tile* tile = &bank->sprites.data[sprite];
+        const tic_tile* tile;
+        const tic_palette* pal;
 
         tic_point hot = {0};
 
         if(tic->ram->vram.vars.cursor.system)
         {
-            bank = &getConfig(studio)->cart->bank0;
+            const tic_bank* bank = &getConfig(studio)->cart->bank0;
             tile = &bank->tiles.data[CURSOR_TILE_FIRST + sprite];
+            pal = &bank->palette.vbank0;
             hot = (tic_point[]){
                 {0, 0},
                 {3, 0},
@@ -3135,10 +3136,16 @@ static void blitCursor(Studio* studio)
                 {3, 0},
             }[CLAMP(sprite, 0, 3)];
         }
-        else if(sprite == 0)
-            return;
+        else
+        {
+            // The cart pokes the live bank in RAM; the cartridge image only
+            // catches up on save or sync.
+            if(sprite == 0)
+                return;
 
-        const tic_palette* pal = &bank->palette.vbank0;
+            tile = &tic->ram->sprites.data[sprite];
+            pal = &tic->ram->vram.palette;
+        }
 
         tic_point s = {m->x - hot.x, m->y - hot.y};
         u32* dst = tic->product.screen + TIC80_FULLWIDTH * s.y + s.x;
