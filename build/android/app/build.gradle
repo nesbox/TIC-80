@@ -35,8 +35,7 @@ def signingSecret = { String name ->
 // cmake/version.cmake: HEAD on a "vX.Y.Z" tag is that release, any other
 // commit is a snapshot that keeps the last tag's major/minor and takes the
 // commit count as its patch, suffixed "-dev". The tags have to be in the
-// checkout (the CI jobs fetch the full history); without them the defaults
-// version.cmake carries are used.
+// checkout (the CI jobs fetch the full history).
 def ticRepoRoot = rootProject.projectDir.parentFile.parentFile
 def ticGit = { List<String> args ->
     // ProcessBuilder rather than Project.exec: exec was removed in Gradle 9,
@@ -59,11 +58,6 @@ def ticGit = { List<String> args ->
 def ticInt = { String text, int fallback ->
     (text != null && text ==~ /\d{1,9}/) ? (text as int) : fallback
 }
-def ticVersionMajor = 1
-def ticVersionMinor = 2
-def ticVersionPatch = 0          // the release patch — the versionCode's low part
-def ticVersionShownPatch = 0     // what the name shows: the commit count for a snapshot
-def ticVersionStatus = '-dev'
 
 // Tags cut before the semver scheme carry the old commit counter as their
 // patch (v1.1.2837), which does not fit the versionCode layout: those keep
@@ -71,7 +65,37 @@ def ticVersionStatus = '-dev'
 // over them.
 def ticCodePatch = { int patch -> patch < 100 ? patch : 0 }
 
-def ticTag = ticGit(['describe', '--tags', '--exact-match', 'HEAD'])
+def ticVersionMajor = 1
+def ticVersionMinor = 2
+def ticVersionPatch = 0          // the release patch — the versionCode's low part
+def ticVersionShownPatch = 0     // what the name shows: the commit count for a snapshot
+def ticVersionStatus = '-dev'
+def ticReleaseCode = null
+
+// A build with no git — a source archive, F-Droid's build — reports the
+// release in version.properties, which F-Droid's update check reads (#3082).
+def ticVersionFile = new File(rootProject.projectDir, 'version.properties')
+if (ticVersionFile.exists()) {
+    def props = new Properties()
+    ticVersionFile.withInputStream { props.load(it) }
+    def name = props.getProperty('versionName')
+    def code = props.getProperty('versionCode')
+    if (name ==~ /\d{1,3}\.\d{1,3}\.\d{1,9}/ && code ==~ /\d{1,9}/) {
+        def parts = name.tokenize('.')
+        ticVersionMajor = parts[0] as int
+        ticVersionMinor = parts[1] as int
+        ticVersionShownPatch = parts[2] as int
+        ticVersionPatch = ticCodePatch(ticVersionShownPatch)
+        ticVersionStatus = ''
+        ticReleaseCode = code as int
+    } else {
+        logger.warn("TIC-80: ${ticVersionFile} does not hold versionCode and versionName")
+    }
+}
+
+def ticHasGit = ticGit(['log', '-1', '--format=%H']) != null
+def ticTag = ticHasGit ? ticGit(['describe', '--tags', '--exact-match', 'HEAD']) : null
+def ticLastTag = ticHasGit ? ticGit(['describe', '--tags', '--abbrev=0', 'HEAD']) : null
 if (ticTag != null && ticTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
     def parts = ticTag.substring(1).tokenize('.')
     ticVersionMajor = parts[0] as int
@@ -79,10 +103,9 @@ if (ticTag != null && ticTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
     ticVersionShownPatch = parts[2] as int
     ticVersionPatch = ticCodePatch(ticVersionShownPatch)
     ticVersionStatus = ''
-} else {
-    def lastTag = ticGit(['describe', '--tags', '--abbrev=0', 'HEAD'])
-    if (lastTag != null && lastTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
-        def parts = lastTag.substring(1).tokenize('.')
+} else if (ticLastTag != null) {
+    if (ticLastTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
+        def parts = ticLastTag.substring(1).tokenize('.')
         ticVersionMajor = parts[0] as int
         ticVersionMinor = parts[1] as int
         // A snapshot has to be installable over the release it follows — the
@@ -100,11 +123,27 @@ if (ticTag != null && ticTag ==~ /v\d{1,3}\.\d{1,3}\.\d{1,9}/) {
         logger.warn("TIC-80: no git tags in ${ticRepoRoot}, the APK reports a snapshot version")
     }
     ticVersionShownPatch = ticInt(commitCount, 0)
+    ticVersionStatus = '-dev'
+} else if (ticReleaseCode == null) {
+    // No tag and no version.properties: the old fallback, labelled as a
+    // snapshot.
+    def commitCount = ticGit(['rev-list', 'HEAD', '--count'])
+    if (commitCount == null) {
+        logger.warn("TIC-80: no git tags in ${ticRepoRoot}, the APK reports a snapshot version")
+    }
+    ticVersionShownPatch = ticInt(commitCount, 0)
+    ticVersionStatus = '-dev'
 }
+// No tag names the tree but version.properties does: its values stand as the
+// release.
+
 // Android wants one integer that never goes backwards: the release numbers
 // land where the old hand-kept 10200 (1.02.00) did, and a snapshot shares
 // the code of the release it follows (minor and patch stay under 100).
 def ticVersionCode = ticVersionMajor * 10000 + ticVersionMinor * 100 + ticVersionPatch
+if (ticReleaseCode != null && ticVersionStatus == '' && ticReleaseCode != ticVersionCode) {
+    logger.warn("TIC-80: version.properties says versionCode=${ticReleaseCode}, the name computes ${ticVersionCode}")
+}
 def ticVersionName = "${ticVersionMajor}.${ticVersionMinor}.${ticVersionShownPatch}${ticVersionStatus}"
 
 // The PRO build asks for its features on the command line (release-pro.yml

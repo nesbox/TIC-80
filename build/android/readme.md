@@ -1,5 +1,10 @@
 # USEFUL ADB COMMANDS
 
+## VERSION
+`version.properties` is the release F-Droid reads (#3082); keep it equal to the
+tag — `bin/release/check-android-version.sh` checks it in the release workflow.
+In fdroiddata: `UpdateCheckData: build/android/version.properties|versionCode=(\d+)|.|versionName=(\S+)`.
+
 ## BUILD IN DOCKER
 
 You may need to add exec `sdkmanager "ndk;23.2.8568313"` just before `./gradlew assembleRelease`, the version must match the one shown in `app/build.gradle`.

@@ -15,7 +15,16 @@ permissions:
   actions: read
 
 jobs:
+  # F-Droid builds from the tag without git and reads this file (#3082).
+  check-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: The Android version file matches the tag
+        run: sh bin/release/check-android-version.sh "$GITHUB_REF_NAME"
+
   build:
+    needs: check-version
     uses: ./.github/workflows/build.yml
     # The android job signs the APK with these, and a called workflow sees no
     # repository secrets it is not handed. Without this line the tag path —
