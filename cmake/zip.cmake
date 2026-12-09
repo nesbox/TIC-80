@@ -12,6 +12,9 @@ if(PREFER_SYSTEM_LIBRARIES)
             INTERFACE_INCLUDE_DIRECTORIES "${zip_INCLUDE_DIR}"
         )
         message(STATUS "Use system library: kubazip")
+        # A system kuba-zip keeps its own entry attributes; the vendored one
+        # carries the mode fix (#3044).
+        set(TIC_ZIP_VENDORED OFF)
         return()
     else()
         message(WARNING "System library kubazip not found")
@@ -20,6 +23,11 @@ endif()
 
 set(CMAKE_DISABLE_TESTING ON CACHE BOOL "" FORCE)
 add_subdirectory(${THIRDPARTY_DIR}/zip)
+set(TIC_ZIP_VENDORED ON)
+
+# The vendored miniz does not define MZ_PLATFORM, so zip.c wrote a zero
+# external attribute and unzip made the exported files mode 0000 (#3044).
+target_compile_definitions(zip PRIVATE MZ_PLATFORM=3)
 
 if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(zip PRIVATE -Wno-type-limits)
