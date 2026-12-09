@@ -672,6 +672,16 @@ if(BUILD_TESTS)
         target_link_options(api-bench PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1)
     endif()
 
+    # The exported zip's entries carry a Unix mode; a zero external attribute
+    # made unzip create the exported page and cart as mode 0000 (#3044). A
+    # system kuba-zip has its own attributes, so only the vendored one can be
+    # pinned.
+    if(TIC_ZIP_VENDORED)
+        add_executable(zip-test ${CMAKE_SOURCE_DIR}/tests/zip.c)
+        target_link_libraries(zip-test PRIVATE zip)
+        tic80_add_test(zip-test)
+    endif()
+
     # One target for the whole suite — what CI builds, so a test registered
     # above is built and run without a change to the workflow.
     get_property(tic80_tests GLOBAL PROPERTY TIC80_TESTS)
