@@ -2074,6 +2074,9 @@ void spriteSelectPage(Sprite* sprite, s32 page)
 void spriteSetBpp(Sprite* sprite, tic_bpp bpp)
 {
     switchBitMode(sprite, bpp);
+
+    if(sprite->deps.bppChanged)
+        sprite->deps.bppChanged(sprite->deps.host, bpp);
 }
 
 void spriteSetSize(Sprite* sprite, s32 size)
@@ -2230,11 +2233,14 @@ static void processKeyboard(Sprite* sprite)
                 jumpSprite(sprite, 0, +1);
 
             else if(keyPressed(sprite, tic_key_tab))
-                switchBitMode(sprite, sprite->blit.mode == tic_bpp_4
-                                          ? tic_bpp_2
-                                      : sprite->blit.mode == tic_bpp_2
-                                          ? tic_bpp_1
-                                          : tic_bpp_4);
+            {
+                tic_bpp bpp = sprite->blit.mode == tic_bpp_4
+                                  ? tic_bpp_2
+                              : sprite->blit.mode == tic_bpp_2
+                                  ? tic_bpp_1
+                                  : tic_bpp_4;
+                spriteSetBpp(sprite, bpp);
+            }
         }
         else
         {
@@ -2548,7 +2554,12 @@ void initSprite(Sprite* sprite, const SpriteDeps* deps, tic_tiles* src, tic_pale
 
     sprite->anim.movie = resetMovie(&sprite->anim.idle);
 
-    switchBitMode(sprite, TIC_DEFAULT_BIT_DEPTH);
+    tic_bpp bpp = deps->bpp;
+
+    if(bpp != tic_bpp_1 && bpp != tic_bpp_2 && bpp != tic_bpp_4)
+        bpp = TIC_DEFAULT_BIT_DEPTH;
+
+    switchBitMode(sprite, bpp);
 }
 
 void freeSprite(Sprite* sprite)

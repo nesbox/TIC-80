@@ -1807,6 +1807,29 @@ static void refreshEditorView(Studio* studio)
 }
 #endif
 
+#if defined(BUILD_EDITORS)
+// The sprite editor's bit depth: the next session starts there, and every
+// bank editor follows the one choice.
+static void onSpriteBppChanged(void* host, tic_bpp bpp)
+{
+    static bool applying;
+    if(applying) return;
+
+    Studio* studio = host;
+
+    studio->config->data.options.spriteBpp = bpp;
+    studio->config->saveOptions(studio->config);
+
+    applying = true;
+
+    for(s32 i = 0; i < TIC_EDITOR_BANKS; i++)
+        if(studio->banks.sprite[i])
+            spriteSetBpp(studio->banks.sprite[i], bpp);
+
+    applying = false;
+}
+#endif
+
 static void initModules(Studio* studio)
 {
 #if defined(BUILD_EDITORS)
@@ -1859,6 +1882,8 @@ static void initModules(Studio* studio)
             .host = studio,
             .tic = tic,
             .mouse = studio->mouse.state,
+            .bpp = getConfig(studio)->options.spriteBpp,
+            .bppChanged = onSpriteBppChanged,
             .tooltip = spriteTooltip,
         };
 

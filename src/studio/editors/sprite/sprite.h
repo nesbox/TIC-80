@@ -31,13 +31,17 @@
 
 typedef struct Sprite Sprite;
 
-// What the host gives the editor once: the machine, the pointer states and the
-// tooltip ask.
+// What the host gives the editor once: the machine, the pointer states, the
+// starting bit depth and the tooltip ask.
 typedef struct
 {
     void* host;
     tic_mem* tic;
     MouseState* mouse;
+
+    // The depth a new editor starts in; a toggle reports the one it moved to.
+    tic_bpp bpp;
+    void (*bppChanged)(void* host, tic_bpp bpp);
 
     void (*tooltip)(void* host, const char* text);
 
