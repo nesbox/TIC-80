@@ -108,6 +108,7 @@ static void setDefault(Config* config)
                 .tabMode = TAB_AUTO,
                 .tabSize = 1,
                 .musicTracker = false,
+                .spriteBpp = TIC_DEFAULT_BIT_DEPTH,
                 .codeShadow = true,
                 .codeStatusbar = true,
 #endif
@@ -248,6 +249,13 @@ static void loadOptions(Config* config)
                 if(json_has("musicTracker", 0))
                     options->musicTracker = json_bool("musicTracker", 0);
 
+                if(json_has("spriteBpp", 0))
+                {
+                    const s32 bpp = json_int("spriteBpp", 0);
+                    if(bpp == tic_bpp_1 || bpp == tic_bpp_2 || bpp == tic_bpp_4)
+                        options->spriteBpp = (tic_bpp)bpp;
+                }
+
                 if(json_has("codeAltFont", 0))
                     options->codeAltFont = json_bool("codeAltFont", 0);
 
@@ -316,6 +324,7 @@ static void saveOptions(Config* config)
             "\"tabMode\":%i, "
             "\"tabSize\":%i, "
             "\"musicTracker\":%s, "
+            "\"spriteBpp\":%i, "
             "\"codeAltFont\":%s, "
             "\"codeShadow\":%s, "
             "\"codeLineNumbers\":%s, "
@@ -347,6 +356,7 @@ static void saveOptions(Config* config)
             options->tabMode,
             (int)options->tabSize,
             bool2str(options->musicTracker),
+            (int)options->spriteBpp,
             bool2str(options->codeAltFont),
             bool2str(options->codeShadow),
             bool2str(options->codeLineNumbers),

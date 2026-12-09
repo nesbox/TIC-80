@@ -1200,6 +1200,52 @@ static void testScanline(void)
     puts("scanline ok");
 }
 
+static tic_bpp ReportedBpp;
+
+static void onBppChanged(void* host, tic_bpp bpp)
+{
+    (void)host;
+    ReportedBpp = bpp;
+}
+
+static void testBpp(void)
+{
+    setup();
+    assert(Sprite_.blit.mode == tic_bpp_4);
+
+    // The host's depth is where a new editor starts.
+    Deps.bpp = tic_bpp_2;
+    initSprite(&Sprite_, &Deps, &Tic->cart.banks[0].tiles, &Tic->cart.banks[0].palette);
+    sprite_set_view(&Sprite_, &View);
+    assert(Sprite_.blit.mode == tic_bpp_2);
+
+    // Ctrl+Tab cycles the depth and reports the new one to the host.
+    Deps.bppChanged = onBppChanged;
+    ReportedBpp = tic_bpp_4;
+    initSprite(&Sprite_, &Deps, &Tic->cart.banks[0].tiles, &Tic->cart.banks[0].palette);
+    sprite_set_view(&Sprite_, &View);
+
+    noMouse();
+    press(tic_key_tab);
+    alsoDown(tic_key_ctrl);
+    frame();
+
+    assert(Sprite_.blit.mode == tic_bpp_1);
+    assert(ReportedBpp == tic_bpp_1);
+
+    // The menu goes through the same setter and reports as well.
+    spriteSetBpp(&Sprite_, tic_bpp_2);
+    assert(Sprite_.blit.mode == tic_bpp_2);
+    assert(ReportedBpp == tic_bpp_2);
+
+    // A value the config never wrote keeps the default.
+    Deps.bpp = (tic_bpp)0;
+    initSprite(&Sprite_, &Deps, &Tic->cart.banks[0].tiles, &Tic->cart.banks[0].palette);
+    assert(Sprite_.blit.mode == tic_bpp_4);
+
+    puts("bpp ok");
+}
+
 int main(void)
 {
     Tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -1231,6 +1277,7 @@ int main(void)
     testPointerOwned();
     testTooltip();
     testScanline();
+    testBpp();
 
     free(Clipboard);
     tic_core_close(Tic);

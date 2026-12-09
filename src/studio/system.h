@@ -158,6 +158,10 @@ extern "C"
             // The music editor's tab, saved as the menubar switches it.
             bool musicTracker;
 
+            // The sprite editor's starting bit depth, saved as the editor
+            // toggles it.
+            tic_bpp spriteBpp;
+
             // The code editor's view and the bar's autohide, saved as the
             // menubar toggles change.
             bool codeAltFont;

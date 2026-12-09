@@ -258,6 +258,7 @@ static void testConfig(tic_mem* tic, tic_fs* fs)
     first->data.options.volume = 9;
 #if defined(BUILD_EDITORS)
     first->data.options.codeMinimap = true;
+    first->data.options.spriteBpp = tic_bpp_2;
 #endif
     first->saveOptions(first);
 
@@ -278,6 +279,7 @@ static void testConfig(tic_mem* tic, tic_fs* fs)
     assert(second->data.options.volume == 9);
 #if defined(BUILD_EDITORS)
     assert(second->data.options.codeMinimap);
+    assert(second->data.options.spriteBpp == tic_bpp_2);
 #endif
 
     freeConfig(first);
