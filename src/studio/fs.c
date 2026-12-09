@@ -2936,14 +2936,14 @@ bool fs_write(const char* name, const void* buffer, s32 size)
 
     if(file)
     {
-        fwrite(buffer, 1, size, file);
-        fclose(file);
+        const bool written = fwrite(buffer, 1, size, file) == (size_t)size;
+        const bool closed = fclose(file) == 0;
 
 #if defined(__EMSCRIPTEN__)
         syncfs();
 #endif
 
-        return true;
+        return written && closed;
     }
 
     return false;

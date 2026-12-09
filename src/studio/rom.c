@@ -52,8 +52,10 @@ void rom_set_cart_name(const RomDeps* deps, const char* name, const char* path)
 {
     CartName* rom = deps->cart;
 
-    if(rom->name != name) strcpy(rom->name, name);
-    if(rom->path != path) strcpy(rom->path, path);
+    if(rom->name != name) snprintf(rom->name, sizeof rom->name, "%s", name);
+    if(rom->path != path) snprintf(rom->path, sizeof rom->path, "%s", path);
+
+    rom->launched = false;
 }
 
 // A launch or a drop names its own file; the name is the path's last part.
@@ -212,6 +214,10 @@ bool rom_load_cart(const RomDeps* deps, const char* path)
             if(rom_load_bytes(deps, name, data, size))
             {
                 rom_set_cart_name(deps, name, path);
+
+                // A path the identity cannot hold keeps the mount's save.
+                deps->cart->launched = strlen(name) < sizeof deps->cart->name &&
+                                       strlen(path) < sizeof deps->cart->path;
                 loaded = true;
             }
 
@@ -427,7 +433,10 @@ static void onCartWritten(const char* name, fs_result result, void* data)
 
 void rom_save_cart(const RomDeps* deps, const char* name, rom_save_done done, void* data)
 {
-    if(!name || !*name)
+    // A bare save writes over the cart the session loaded.
+    const bool bare = !name || !*name;
+
+    if(bare)
         name = deps->cart->name;
 
     if(!*name)
@@ -456,6 +465,26 @@ void rom_save_cart(const RomDeps* deps, const char* name, rom_save_done done, vo
     {
         if(done)
             done(path, (fs_result){FS_IO, "the cart could not be written"}, data);
+        return;
+    }
+
+    // A launch or a drop outside the mount: the bare save goes back to that
+    // file, not the mount's folder.
+    if(bare && deps->cart->launched)
+    {
+        const bool written = fs_write(deps->cart->path, bytes, size);
+        free(bytes);
+
+        if(written)
+            deps->saved(deps->host);
+
+        if(done)
+        {
+            fs_result result = written
+                                   ? (fs_result){FS_OK, NULL}
+                                   : (fs_result){FS_IO, "the cart could not be written"};
+            done(deps->cart->name, result, data);
+        }
         return;
     }
 

@@ -31,6 +31,10 @@ typedef struct
 {
     char name[TICNAME_MAX];
     char path[TICNAME_MAX];
+
+    // path is the process file the launch or a drop named, outside the mount;
+    // a bare save writes back to it.
+    bool launched;
 } CartName;
 
 // The cart service's inputs: the machine, the filesystem, the identity kept

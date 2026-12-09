@@ -387,6 +387,18 @@ static void testCart(tic_mem* tic, tic_fs* fs)
     assert(strcmp(cart.name, "smoke.tic") == 0);
     assert(tic_tool_peek4(tic->cart.bank0.tiles.data[3].data, 0) == 0xa);
 
+    // A mounted cart's bare save still goes to the mount.
+    {
+        s32 saved = host.saved;
+        SaveAnswer bare = {0};
+        rom_save_cart(&deps, NULL, onSaveAnswer, &bare);
+        assert(bare.done);
+        assert(bare.result.code == FS_OK);
+        assert(strcmp(bare.name, "smoke.tic") == 0);
+        assert(host.saved == saved + 1);
+        assert(!cart.launched);
+    }
+
     // The site: list, hash lookup and fetch are the filesystem's; its name is the cart's.
     {
         u8* buffer = malloc(TIC_CART_SAVE_SIZE);
@@ -569,6 +581,34 @@ static void testCart(tic_mem* tic, tic_fs* fs)
         assert(strcmp(cart.name, "drop.tic") == 0);
         assert(strcmp(cart.path, drop) == 0);
         assert(tic_tool_peek4(tic->cart.bank0.tiles.data[3].data, 0) == 0xa);
+        assert(cart.launched);
+
+        // A bare save goes back to the dropped file, not the mount.
+        tic_tool_poke4(tic->cart.bank0.tiles.data[3].data, 0, 0x6);
+
+        SaveAnswer back = {0};
+        s32 saved = host.saved;
+        rom_save_cart(&deps, NULL, onSaveAnswer, &back);
+        assert(back.done);
+        assert(back.result.code == FS_OK);
+        assert(host.saved == saved + 1);
+        assert(strcmp(cart.path, drop) == 0);
+
+        {
+            s32 writtenSize = 0;
+            void* written = fs_read(drop, &writtenSize);
+            assert(written);
+
+            u8* expected = malloc(TIC_CART_SAVE_SIZE);
+            assert(expected);
+            const s32 expectedSize = tic_cart_save(&tic->cart, expected);
+
+            assert(writtenSize == expectedSize);
+            assert(memcmp(written, expected, writtenSize) == 0);
+
+            free(expected);
+            free(written);
+        }
 
         tic_fs_homedir(fs);
         assert(remove(drop) == 0);
@@ -617,7 +657,7 @@ static void testCart(tic_mem* tic, tic_fs* fs)
         assert(configSaved.done);
         assert(configSaved.result.code == FS_OK);
     }
-    assert(host.saved == 3);
+    assert(host.saved == 5);
     assert(host.changed == 2);
 
     freeConfig(config);
