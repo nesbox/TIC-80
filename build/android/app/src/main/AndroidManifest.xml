@@ -3,7 +3,8 @@
      com.gamemaker.game
 -->
 <!-- versionCode and versionName are not set here: app/build.gradle derives
-     both from the git tag and AGP writes them into the merged manifest. -->
+     them from the git tag, or from build/android/version.properties without
+     git, and AGP writes both into the merged manifest. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.nesbox.tic"
     android:installLocation="auto">
