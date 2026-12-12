@@ -40,6 +40,15 @@ if(BUILD_TESTS)
         tic80_add_test(lua-test)
     endif()
 
+    if(BUILD_WITH_MOON)
+        # The MoonScript binding's outline: the parser alone, no runtime.
+        add_executable(moon-outline-test
+            ${CMAKE_SOURCE_DIR}/tests/moonoutline.c
+            ${CMAKE_SOURCE_DIR}/src/api/moonoutline.c
+        )
+        tic80_add_test(moon-outline-test)
+    endif()
+
     if(BUILD_WITH_FORTH)
         add_executable(forth-test ${CMAKE_SOURCE_DIR}/tests/forth.c)
         target_link_libraries(forth-test PRIVATE forth tic80core)

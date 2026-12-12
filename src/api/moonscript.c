@@ -22,13 +22,9 @@
 
 #include "core/core.h"
 #include "luaapi.h"
+#include "moonoutline.h"
 
 static const char _ms_loadstring[] = "_ms_loadstring";
-
-static inline bool isalnum_(char c)
-{
-    return isalnum((u8)c) || c == '_';
-}
 
 #include "moonscript.h"
 
@@ -162,62 +158,6 @@ static const char* const MoonKeywords[] =
         "using",
 };
 
-static const tic_outline_item* getMoonOutline(const char* code, s32* size)
-{
-    enum
-    {
-        Size = sizeof(tic_outline_item)
-    };
-
-    *size = 0;
-
-    static tic_outline_item* items = NULL;
-
-    if(items)
-    {
-        free(items);
-        items = NULL;
-    }
-
-    const char* ptr = code;
-
-    while(true)
-    {
-        static const char FuncString[] = "=->";
-
-        ptr = strstr(ptr, FuncString);
-
-        if(ptr)
-        {
-            const char* end = ptr;
-
-            ptr += sizeof FuncString - 1;
-
-            while(end >= code && !isalnum_(*end))
-                end--;
-
-            const char* start = end;
-
-            for(const char* val = start - 1; val >= code && (isalnum_(*val)); val--, start--)
-                ;
-
-            if(end > start)
-            {
-                items = realloc(items, (*size + 1) * Size);
-
-                items[*size].pos = start;
-                items[*size].size = (s32)(end - start + 1);
-
-                (*size)++;
-            }
-        }
-        else
-            break;
-    }
-
-    return items;
-}
-
 static const u8 DemoRom[] =
     {
 #include "../build/assets/moondemo.tic.dat"
@@ -248,7 +188,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Moon) =
                 },
         },
 
-        .getOutline = getMoonOutline,
+        .getOutline = moon_outline,
         .eval = evalMoonscript,
 
         .blockCommentStart = NULL,
