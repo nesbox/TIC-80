@@ -131,7 +131,6 @@ char* text_next(const char* pos);
 char* text_prev(const char* start, const char* pos);
 char* text_snap(const char* start, const char* pos);
 s32 text_columns(const char* start, const char* end);
-char* text_pos_by_column(char* line, s32 column);
 
 // Navigation.
 char* getLineByPos(Text* text, char* pos);
