@@ -2416,13 +2416,30 @@ static void exportSprites(Console* console, const char* filename, tic_tile* base
     }
 }
 
+#define EXPORT_ATTEMPTS 3
+
 typedef struct
 {
     Console* console;
     char filename[TICNAME_MAX];
+    char url[TICNAME_MAX];     // the request a failure repeats
+    net_get_callback callback; // its callback, the stage the export is on
+    s32 attempts;
     void* stub; // the stub zip, held until the export page arrives
     s32 stubSize;
 } GameExportData;
+
+// A download failure is often sporadic: repeat the same request, and report
+// the error only when the attempts are spent.
+static bool retryExport(GameExportData* data)
+{
+    if(data->attempts >= EXPORT_ATTEMPTS)
+        return false;
+
+    data->attempts++;
+    tic_net_get(data->console->net, data->url, data->callback, data);
+    return true;
+}
 
 static void onExportGet(const net_get_data* data)
 {
@@ -2457,6 +2474,9 @@ static void onExportGet(const net_get_data* data)
         }
         break;
         case net_get_error:
+            if(retryExport(exportData))
+                break;
+
             printNewLine(console);
             printError(console, "file downloading error :(");
             commandDone(console);
@@ -2503,7 +2523,7 @@ static void exportGame(Console* console, const char* name, const char* system, n
 {
     (void)params;
     printLine(console);
-    GameExportData data = {.console = console};
+    GameExportData data = {.console = console, .callback = callback, .attempts = 1};
     strcpy(data.filename, name);
 
     // The directory this build's assets live in: a release asks for its tag
@@ -2520,6 +2540,7 @@ static void exportGame(Console* console, const char* name, const char* system, n
         strcat(url, tic_get_script(console->tic)->name);
 #endif
 
+    strcpy(data.url, url);
     tic_net_get(console->net, url, callback, MOVE(data));
 }
 
@@ -2704,6 +2725,9 @@ static void onHtmlPageGet(const net_get_data* data)
     // the freed struct (a 404 on the page, or an offline run, is enough).
     if(data->type == net_get_error)
     {
+        if(retryExport(exportData))
+            return;
+
         printNewLine(console);
         printError(console, "file downloading error :(");
         commandDone(console);
@@ -2817,6 +2841,9 @@ static void onHtmlExportGet(const net_get_data* data)
             // the stubs come from — rewritten for the game, and written into
             // the zip as index.html, which is the name a host serves.
             char url[TICNAME_MAX] = "/js/" TIC_VERSION_DIR "/index.html";
+            strcpy(exportData->url, url);
+            exportData->callback = onHtmlPageGet;
+            exportData->attempts = 1;
             tic_net_get(console->net, url, onHtmlPageGet, exportData);
         }
         break;
