@@ -123,6 +123,9 @@ bool tic_fs_signedin(tic_fs* fs);
 // App storage: config, options, cache, persistent data and the token; local and sync.
 const char* tic_fs_path(tic_fs* fs, const char* name);
 const char* tic_fs_pathroot(tic_fs* fs, const char* name);
+// Writes into the working directory; when the write fails, falls back to the
+// app root. Returns the path written, or NULL.
+const char* tic_fs_savefile(tic_fs* fs, const char* name, const void* data, s32 size);
 void* tic_fs_loadroot(tic_fs* fs, const char* name, s32* size);
 bool tic_fs_saveroot(tic_fs* fs, const char* name, const void* data, s32 size, bool overwrite);
 

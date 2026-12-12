@@ -2252,14 +2252,17 @@ static void stopVideoRecord(Studio* studio)
     char filename[TICNAME_MAX];
     generateScreenshotName(studio, ".gif", filename);
 
-    // Now that it has found an available filename, save it.
-    if(fs_write(tic_fs_path(studio->fs, filename), result.data, (s32)(result.dataSize)))
+    // Now that it has found an available filename, save it: the working
+    // directory, or the root when it cannot take the file.
+    const char* path = tic_fs_savefile(studio->fs, filename, result.data, (s32)(result.dataSize));
+
+    if(path)
     {
         char msg[TICNAME_MAX + sizeof " saved :)"];
         sprintf(msg, "%s saved :)", filename);
         showPopupMessage(studio, msg);
 
-        tic_sys_open_path(tic_fs_path(studio->fs, filename));
+        tic_sys_open_path(path);
     }
     else
         showPopupMessage(studio, "error: file not saved :(");
