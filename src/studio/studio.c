@@ -321,6 +321,13 @@ struct Studio
     // What the console reads of the host: the host refreshes it before every
     // tick it gives the console.
     ConsoleView consoleView;
+    // studioCartChanged as of the last frame a console command could start
+    // (see renderStudio), and whether the console was in front last frame.
+    struct
+    {
+        bool cartChanged;
+        bool wasFront;
+    } consoleHash;
 #endif
 
 #if defined(BUILD_SURF)
@@ -2821,12 +2828,30 @@ static void renderStudio(Studio* studio)
 #if defined(BUILD_EDITORS)
         // What the console reads of the host, fresh before its tick; the
         // startup tick the mode has not caught up with says it is not in front.
+        //
+        // studioCartChanged hashes the whole cartridge, about a megabyte; on
+        // the ESP32-P4 badges that is 40 to 75 ms, every frame the console is
+        // in front with a cart loaded. The console only reads it when it runs
+        // a command, and in the console the cart only changes through one, so
+        // it is worked out when the console comes to the front and whenever
+        // Enter (either one) or a mouse button is down: the frames a command
+        // can start.
         if(studio->mode == TIC_CONSOLE_MODE)
+        {
+            const tic80_mouse* mouse = &studio->tic->ram->input.mouse;
+
+            if(!studio->consoleHash.wasFront || tic_api_key(studio->tic, tic_key_return) ||
+               tic_api_key(studio->tic, tic_key_numpadenter) || mouse->left || mouse->right)
+                studio->consoleHash.cartChanged = studioCartChanged(studio);
+
             studio->consoleView = (ConsoleView){
                 .inFront = true,
-                .cartChanged = studioCartChanged(studio),
+                .cartChanged = studio->consoleHash.cartChanged,
                 .pointerOwned = menubar_owns_pointer(&studio->menubar, studio->tic),
             };
+        }
+
+        studio->consoleHash.wasFront = studio->mode == TIC_CONSOLE_MODE;
 #endif
 
 #if defined(BUILD_EDITORS)
