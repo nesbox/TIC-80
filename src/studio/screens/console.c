@@ -688,6 +688,10 @@ static void consolePrintOffset(Console* console, const char* text, u8 color, s32
                     {
                         nextLine(console);
                         console->cursor.pos.x = wrapLineOffset;
+
+                        // The wrap may pass the buffer's last row: scroll before
+                        // the symbol lands, or it is written out of bounds.
+                        scrollConsole(console);
                     }
                 }
             }

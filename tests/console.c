@@ -1303,6 +1303,44 @@ static void testMiddlePaste(void)
     puts("middle paste ok");
 }
 
+// A full buffer: the last message's wrap lands on its final row, and the
+// line's first letter must stay. It used to be written past the buffer and
+// lost, so every wrapped line started one character late.
+static void testWrapAtBufferEnd(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    static const char Message[] = "This message confirms that the trace command does the proper line wrapping.";
+    static const char Wrapped[] = "command does the proper line wrapping.";
+
+    // More messages than the buffer holds: the tail wraps at its last row.
+    for(s32 i = 0; i < 700; i++)
+        console_trace(host->console, Message, tic_color_white);
+
+    bool wrapped = false;
+
+    for(s32 row = 0; row <= host->console->cursor.pos.y; row++)
+    {
+        const char* line = host->console->text + row * ConsoleRow;
+
+        // A lost letter leaves an empty cell before the rest of the word.
+        assert(!(line[0] == '\0' && memcmp(line + 1, Wrapped + 1, sizeof Wrapped - 2) == 0));
+
+        if(memcmp(line, Wrapped, sizeof Wrapped - 1) == 0)
+            wrapped = true;
+    }
+
+    // The wrap really happened on the buffer's last row.
+    assert(wrapped);
+
+    hostFree(host);
+    puts("wrap at buffer end ok");
+}
+
 static void testExportHelp(void)
 {
     Host* host = hostNew("export help smoke.md");
@@ -2706,6 +2744,7 @@ int main(void)
     testCellLine();
     testCellBoxJunction();
     testMiddlePaste();
+    testWrapAtBufferEnd();
     testExportHelp();
     testErrorLink();
     testShelfLogin();
