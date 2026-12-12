@@ -16,7 +16,8 @@ pub fn build(b: *std.Build) void {
 
     exe.root_module.addCSourceFile(.{
         .file = b.path("src/main.c"),
-        .flags = &[_][]const u8{ "-W", "-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wconversion", "-Wsign-conversion", "-MP", "-fno-exceptions" },
+        // VRAM starts at address 0: keep stores there and silence nonnull warnings.
+        .flags = &[_][]const u8{ "-W", "-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wconversion", "-Wsign-conversion", "-MP", "-fno-exceptions", "-Wno-nonnull", "-fno-delete-null-pointer-checks" },
     });
 
     exe.rdynamic = true;

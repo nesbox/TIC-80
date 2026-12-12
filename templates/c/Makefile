@@ -13,7 +13,8 @@ WASM_OPT_FLAGS = -Oz --zero-filled-memory --strip-producers
 DEBUG = 0
 
 # Compilation flags
-CFLAGS = -W -Wall -Wextra -Werror -Wno-unused -Wconversion -Wsign-conversion -MMD -MP -fno-exceptions
+# VRAM starts at address 0: keep stores there and silence nonnull warnings.
+CFLAGS = -W -Wall -Wextra -Werror -Wno-unused -Wconversion -Wsign-conversion -MMD -MP -fno-exceptions -Wno-nonnull -fno-delete-null-pointer-checks
 ifeq ($(DEBUG), 1)
 	CFLAGS += -DDEBUG -O0 -g
 else
