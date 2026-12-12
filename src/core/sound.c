@@ -251,6 +251,60 @@ static void stopMusic(tic_mem* memory)
     tic_api_music(memory, -1, 0, 0, false, false, -1, -1);
 }
 
+static void playTrackRow(tic_mem* memory, const tic_track_row* trackRow, tic_channel_data* channel, tic_command_data* cmdData, s32 channelIndex)
+{
+    tic_core* core = (tic_core*)memory;
+
+    // reset commands data
+    if(trackRow->note)
+    {
+        cmdData->slide.tick = 0;
+        cmdData->slide.note = (u8)(channel->note);
+    }
+
+    if(trackRow->note == NoteStop)
+        setMusicChannelData(memory, -1, 0, 0, channel->volume.left, channel->volume.right, channelIndex);
+    else if(trackRow->note >= NoteStart)
+        setMusicChannelData(memory, tic_tool_get_track_row_sfx(trackRow), trackRow->note - NoteStart, trackRow->octave,
+                            channel->volume.left, channel->volume.right, channelIndex);
+
+    switch(trackRow->command)
+    {
+        case tic_music_cmd_volume:
+            channel->volume.left = trackRow->param1;
+            channel->volume.right = trackRow->param2;
+            break;
+
+        case tic_music_cmd_chord:
+            cmdData->chord.tick = 0;
+            cmdData->chord.note1 = trackRow->param1;
+            cmdData->chord.note2 = trackRow->param2;
+            break;
+
+        case tic_music_cmd_jump:
+            core->state.music.jump.active = true;
+            core->state.music.jump.frame = trackRow->param1;
+            core->state.music.jump.beat = trackRow->param2;
+            break;
+
+        case tic_music_cmd_vibrato:
+            cmdData->vibrato.tick = 0;
+            cmdData->vibrato.period = trackRow->param1;
+            cmdData->vibrato.depth = trackRow->param2;
+            break;
+
+        case tic_music_cmd_slide:
+            cmdData->slide.duration = param2val(trackRow);
+            break;
+
+        case tic_music_cmd_pitch:
+            cmdData->finepitch.value = param2val(trackRow) - PITCH_DELTA;
+            break;
+
+        default: break;
+    }
+}
+
 static void processMusic(tic_mem* memory)
 {
     tic_core* core = (tic_core*)memory;
@@ -268,6 +322,14 @@ static void processMusic(tic_mem* memory)
         row = jumpCmd->beat * NOTES_PER_BEAT;
         core->state.music.ticks = row2tick(core, track, row);
         memset(jumpCmd, 0, sizeof(tic_jump_command));
+
+        // the jump can skip the row-change block: the pending delays are stale
+        for(s32 c = 0; c < TIC_SOUND_CHANNELS; c++)
+        {
+            tic_command_data* cmdData = &core->state.music.commands[c];
+            cmdData->delay.row = NULL;
+            cmdData->delay.ticks = 0;
+        }
     }
 
     s32 rows = MUSIC_PATTERN_ROWS - track->rows;
@@ -275,6 +337,14 @@ static void processMusic(tic_mem* memory)
     {
         row = 0;
         core->state.music.ticks = 0;
+
+        // a frame boundary ends every row: no delay survives it
+        for(s32 c = 0; c < TIC_SOUND_CHANNELS; c++)
+        {
+            tic_command_data* cmdData = &core->state.music.commands[c];
+            cmdData->delay.row = NULL;
+            cmdData->delay.ticks = 0;
+        }
 
         // If music is in sustain mode, we only reset the channels if the music stopped.
         // Otherwise, we reset it on every new frame.
@@ -333,6 +403,14 @@ static void processMusic(tic_mem* memory)
     {
         music_state->music.row = (s8)(row);
 
+        // a delay cannot outlive its row, even when the next slot is empty
+        for(s32 c = 0; c < TIC_SOUND_CHANNELS; c++)
+        {
+            tic_command_data* cmdData = &core->state.music.commands[c];
+            cmdData->delay.row = NULL;
+            cmdData->delay.ticks = 0;
+        }
+
         for(s32 c = 0; c < TIC_SOUND_CHANNELS; c++)
         {
             s32 patternId = tic_tool_get_pattern_id(track, music_state->music.frame, c);
@@ -350,63 +428,8 @@ static void processMusic(tic_mem* memory)
                 trackRow = NULL;
             }
 
-            if(cmdData->delay.row && cmdData->delay.ticks == 0)
-            {
-                trackRow = cmdData->delay.row;
-                cmdData->delay.row = NULL;
-            }
-
             if(trackRow)
-            {
-                // reset commands data
-                if(trackRow->note)
-                {
-                    cmdData->slide.tick = 0;
-                    cmdData->slide.note = (u8)(channel->note);
-                }
-
-                if(trackRow->note == NoteStop)
-                    setMusicChannelData(memory, -1, 0, 0, channel->volume.left, channel->volume.right, c);
-                else if(trackRow->note >= NoteStart)
-                    setMusicChannelData(memory, tic_tool_get_track_row_sfx(trackRow), trackRow->note - NoteStart, trackRow->octave,
-                                        channel->volume.left, channel->volume.right, c);
-
-                switch(trackRow->command)
-                {
-                    case tic_music_cmd_volume:
-                        channel->volume.left = trackRow->param1;
-                        channel->volume.right = trackRow->param2;
-                        break;
-
-                    case tic_music_cmd_chord:
-                        cmdData->chord.tick = 0;
-                        cmdData->chord.note1 = trackRow->param1;
-                        cmdData->chord.note2 = trackRow->param2;
-                        break;
-
-                    case tic_music_cmd_jump:
-                        core->state.music.jump.active = true;
-                        core->state.music.jump.frame = trackRow->param1;
-                        core->state.music.jump.beat = trackRow->param2;
-                        break;
-
-                    case tic_music_cmd_vibrato:
-                        cmdData->vibrato.tick = 0;
-                        cmdData->vibrato.period = trackRow->param1;
-                        cmdData->vibrato.depth = trackRow->param2;
-                        break;
-
-                    case tic_music_cmd_slide:
-                        cmdData->slide.duration = param2val(trackRow);
-                        break;
-
-                    case tic_music_cmd_pitch:
-                        cmdData->finepitch.value = param2val(trackRow) - PITCH_DELTA;
-                        break;
-
-                    default: break;
-                }
-            }
+                playTrackRow(memory, trackRow, channel, cmdData, c);
         }
     }
 
@@ -414,6 +437,13 @@ static void processMusic(tic_mem* memory)
     {
         tic_channel_data* channel = &core->state.music.channels[i];
         tic_command_data* cmdData = &core->state.music.commands[i];
+
+        // a note delayed to this tick starts now
+        if(cmdData->delay.row && cmdData->delay.ticks == 0)
+        {
+            playTrackRow(memory, cmdData->delay.row, channel, cmdData, i);
+            cmdData->delay.row = NULL;
+        }
 
         if(channel->index >= 0)
         {
