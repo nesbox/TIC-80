@@ -112,16 +112,6 @@ s32 text_columns(const char* start, const char* end)
     return count;
 }
 
-char* text_pos_by_column(char* line, s32 column)
-{
-    char* pos = line;
-
-    while(column-- > 0 && *pos && *pos != '\n')
-        pos = text_next(pos);
-
-    return pos;
-}
-
 void text_init(Text* text, char* buffer, TextOptions options, bool (*historyEnabled)(void* host), void* host)
 {
     *text = (Text){
@@ -628,9 +618,19 @@ s32 getTabColumnWidth(Text* text, s32 column)
     return tabSize - column % tabSize;
 }
 
+static s32 visualColumn(Text* text, const char* line, const char* pos)
+{
+    s32 column = 0;
+
+    for(const char* ptr = line; ptr < pos; ptr = text_next(ptr))
+        column += *ptr == '\t' ? getTabColumnWidth(text, column) : 1;
+
+    return column;
+}
+
 void updateColumn(Text* text)
 {
-    text->cursor.column = text_columns(getLine(text), text->cursor.position);
+    text->cursor.column = visualColumn(text, getLine(text), text->cursor.position);
 }
 
 s32 getLinesCount(Text* text)
@@ -683,20 +683,12 @@ void endLine(Text* text)
 
 void upLine(Text* text)
 {
-    char* prevLine = getPrevLine(text);
-    size_t prevSize = getLineSize(prevLine);
-    size_t size = text->cursor.column;
-
-    text->cursor.position = text_pos_by_column(prevLine, (s32)(prevSize > size ? size : prevSize));
+    text->cursor.position = getVisualPosByLine(text, getPrevLine(text), text->cursor.column);
 }
 
 void downLine(Text* text)
 {
-    char* nextLine = getNextLine(text);
-    size_t nextSize = getLineSize(nextLine);
-    size_t size = text->cursor.column;
-
-    text->cursor.position = text_pos_by_column(nextLine, (s32)(nextSize > size ? size : nextSize));
+    text->cursor.position = getVisualPosByLine(text, getNextLine(text), text->cursor.column);
 }
 
 void leftColumn(Text* text)
@@ -1160,7 +1152,7 @@ s32 insertTab(Text* text, char* line_start, char* pos)
         {
             insertCode(text, pos++, " ");
             count++;
-            if(text_columns(line_start, pos) % tab_size == 0)
+            if(visualColumn(text, line_start, pos) % tab_size == 0)
                 break;
         }
 

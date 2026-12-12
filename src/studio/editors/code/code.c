@@ -730,37 +730,33 @@ static void setCursorPosition(Code* code, s32 cx, s32 cy)
 
 static void pageUp(Code* code)
 {
-    s32 column = 0;
     s32 line = 0;
-    getCursorPosition(code, &column, &line);
-    setCursorPosition(code, column, line > getCodeTextHeight(code) ? line - getCodeTextHeight(code) : 0);
+    getCursorPosition(code, NULL, &line);
+    setCursorPositionVisual(code, getVisualCursorColumn(code), line > getCodeTextHeight(code) ? line - getCodeTextHeight(code) : 0);
 }
 
 static void pageDown(Code* code)
 {
-    s32 column = 0;
     s32 line = 0;
-    getCursorPosition(code, &column, &line);
+    getCursorPosition(code, NULL, &line);
     s32 lines = getLinesCount(&code->text);
-    setCursorPosition(code, column, line < lines - getCodeTextHeight(code) ? line + getCodeTextHeight(code) : lines);
+    setCursorPositionVisual(code, getVisualCursorColumn(code), line < lines - getCodeTextHeight(code) ? line + getCodeTextHeight(code) : lines);
 }
 
 static void halfPageUp(Code* code)
 {
     s32 half = getCodeTextHeight(code) / 2;
-    s32 column = 0;
     s32 line = 0;
-    getCursorPosition(code, &column, &line);
-    setCursorPosition(code, column, line > half ? line - half : 0);
+    getCursorPosition(code, NULL, &line);
+    setCursorPositionVisual(code, getVisualCursorColumn(code), line > half ? line - half : 0);
 }
 static void halfPageDown(Code* code)
 {
     s32 half = getCodeTextHeight(code) / 2;
-    s32 column = 0;
     s32 line = 0;
-    getCursorPosition(code, &column, &line);
+    getCursorPosition(code, NULL, &line);
     s32 lines = getLinesCount(&code->text);
-    setCursorPosition(code, column, line < lines - half ? line + half : lines);
+    setCursorPositionVisual(code, getVisualCursorColumn(code), line < lines - half ? line + half : lines);
 }
 
 static void deleteChar(Code* code)
@@ -938,6 +934,7 @@ static void updateTextOptions(Code* code)
     const CodeOptions* options = &code->view->options;
     const struct tic_script* script = options->script;
     const bool scriptChanged = code->text.options.script != script;
+    const bool tabSizeChanged = code->text.options.tabSize != options->tabSize;
 
     code->text.options = (TextOptions){
         .script = script,
@@ -946,6 +943,10 @@ static void updateTextOptions(Code* code)
         .structuredEdit = options->structuredEdit,
         .autoDelimiters = options->autoDelimiters,
     };
+
+    // The stored column is in cells, and a cell depends on the tab size.
+    if(tabSizeChanged)
+        updateColumn(&code->text);
 
     // The language changed, or the first real view replaced the placeholder:
     // re-colour the text; the edits parse on their own.

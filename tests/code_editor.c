@@ -1914,6 +1914,46 @@ static void testSelectionDragScroll(void)
     puts("selection drag scroll ok");
 }
 
+// The page moves count cells too: a tab-indented line pages to the same cell.
+static void testPageColumns(void)
+{
+    char buffer[512] = "\tabc\n";
+
+    for(s32 i = 0; i < 30; i++)
+        strcat(buffer, "0123456789\n");
+
+    setup(buffer);
+
+    // After the tab the caret is cell 4, the first character of the line.
+    Code_.text.cursor.position = Tic->cart.code.data + 1;
+    updateColumn(&Code_.text);
+    assert(Code_.text.cursor.column == 4);
+
+    keyFrame(tic_key_pagedown);
+
+    // The landing line is tab-free: the caret keeps the fourth cell.
+    char* line = getLineByPos(&Code_.text, Code_.text.cursor.position);
+    assert(Code_.text.cursor.position == line + 4);
+}
+
+// A tab-size change moves the stored cell: it is measured in tabs' cells.
+static void testTabSizeChange(void)
+{
+    setup("a\tb\n0123456789\n");
+
+    Code_.text.cursor.position = Tic->cart.code.data + 3;
+    updateColumn(&Code_.text);
+    assert(Code_.text.cursor.column == 5);
+
+    View.options.tabSize = 8;
+    frame();
+    assert(Code_.text.options.tabSize == 8);
+    assert(Code_.text.cursor.column == 9);
+
+    keyFrame(tic_key_down);
+    assert(Code_.text.cursor.position == Tic->cart.code.data + 13);
+}
+
 int main(void)
 {
     Tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -1943,6 +1983,8 @@ int main(void)
     testViewSlide();
     testErrorLine();
     testSelectionDragScroll();
+    testPageColumns();
+    testTabSizeChange();
 
     free(Clipboard);
     tic_core_close(Tic);

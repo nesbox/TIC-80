@@ -380,9 +380,53 @@ static void testTab(void)
     assert(text_do_tab(&Text_, false, false));
     assert(strcmp(Buffer, "\xE2\x94\x82   \n") == 0);
 
+    // A tab before the caret counts its cells: the next stop after a leading
+    // tab is four spaces away, not three characters.
+    setup("\tx\n");
+    Text_.cursor.position = Buffer + 1;
+
+    assert(text_do_tab(&Text_, false, false));
+    assert(strcmp(Buffer, "\t    x\n") == 0);
+
     Options.spacesForTab = false;
 
     puts("tab ok");
+}
+
+// Vertical movement keeps the visual column: a tab is several cells, so the
+// caret lands on the same cell of the next line, not the same byte count.
+static void testTabColumns(void)
+{
+    setup("a\tb\tcdef\nx\n0123456789\n");
+
+    // After 'c' the caret is the fifth character but the ninth cell.
+    Text_.cursor.position = Buffer + 5;
+    updateColumn(&Text_);
+    assert(Text_.cursor.column == 9);
+
+    // The short line clamps to its end; the goal column is kept for the next.
+    downLine(&Text_);
+    assert(Text_.cursor.position == Buffer + 10);
+
+    downLine(&Text_);
+    assert(Text_.cursor.position == Buffer + 20);
+
+    upLine(&Text_);
+    assert(Text_.cursor.position == Buffer + 10);
+
+    upLine(&Text_);
+    assert(Text_.cursor.position == Buffer + 5);
+
+    // A tab-indented target line: the cell lands after the tab, not by count.
+    setup("abcd\n\tef\n");
+    Text_.cursor.position = Buffer + 4;
+    updateColumn(&Text_);
+    assert(Text_.cursor.column == 4);
+
+    downLine(&Text_);
+    assert(Text_.cursor.position == Buffer + 6);
+
+    puts("tab columns ok");
 }
 
 static void testComment(void)
@@ -643,6 +687,7 @@ int main(void)
     testBookmarkLine();
     testBookmarkToggle();
     testTab();
+    testTabColumns();
     testComment();
     testDuplicate();
     testLines();
