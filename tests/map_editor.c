@@ -236,6 +236,50 @@ static void testFill(void)
     puts("fill ok");
 }
 
+// A selection started before a right-drag scroll keeps its start and tracks
+// the cell under the pointer in the moved view (issue #1542).
+static void testSelectionScroll(void)
+{
+    setup();
+
+    noKeys();
+    keyFrame(tic_key_3);
+    assert(Map_.mode == MAP_SELECT_MODE);
+
+    // Start at cell (1, 2).
+    pointer(8, 16);
+    leftDown(8, 16);
+    frame();
+    assert(Map_.select.drag);
+    assert(Map_.select.rect.x == 1 && Map_.select.rect.y == 2);
+
+    // Grab the view low on the map and drag it up: the map scrolls down.
+    pointer(8, 112);
+    leftDown(8, 16);
+    Mouse[tic_mouse_right] = (MouseState){.down = true, .start = {8, 112}, .end = {8, 112}};
+    frame();
+
+    pointer(8, 80);
+    leftDown(8, 16);
+    Mouse[tic_mouse_right] = (MouseState){.down = true, .start = {8, 112}, .end = {8, 80}};
+    frame();
+
+    assert(Map_.scroll.y == 32);
+    assert(Map_.select.rect.x == 1 && Map_.select.rect.y == 2);
+    assert(Map_.select.rect.h == 13); // (1,2)..(1,14)
+
+    // Release the view and extend the selection further with the left alone.
+    Mouse[tic_mouse_right] = (MouseState){0};
+    pointer(8, 120);
+    leftDown(8, 16);
+    frame();
+
+    assert(Map_.select.rect.y == 2);
+    assert(Map_.select.rect.h == 18); // (1,2)..(1,19)
+
+    puts("selection scroll ok");
+}
+
 static void testSelectionClipboard(void)
 {
     setup();
@@ -409,6 +453,7 @@ int main(void)
     testDrawUndoRedo();
     testFill();
     testSelectionClipboard();
+    testSelectionScroll();
     testClipboardGesture();
     testPointerOwned();
     testAsks();
