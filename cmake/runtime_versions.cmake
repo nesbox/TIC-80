@@ -117,9 +117,9 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/wasm3/source/wasm3.h")
 endif()
 
 if(EXISTS "${CMAKE_SOURCE_DIR}/build/janet/janetconf.h")
-    file(STRINGS "${CMAKE_SOURCE_DIR}/build/janet/janetconf.h" JANET_VERSION_LINE REGEX "^#define JANET_VERSION \"[^\"]+\"")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/build/janet/janetconf.h" JANET_VERSION_LINE REGEX "^#define JANET_VERSION +\"[^\"]+\"")
 elseif(EXISTS "${CMAKE_SOURCE_DIR}/vendor/janet/src/include/janet.h")
-    file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/janet/src/include/janet.h" JANET_VERSION_LINE REGEX "^#define JANET_VERSION \"[^\"]+\"")
+    file(STRINGS "${CMAKE_SOURCE_DIR}/vendor/janet/src/include/janet.h" JANET_VERSION_LINE REGEX "^#define JANET_VERSION +\"[^\"]+\"")
 endif()
 
 if(JANET_VERSION_LINE)
