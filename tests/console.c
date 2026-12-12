@@ -787,7 +787,15 @@ static void testExportError(void)
     assert(netCallback);
 
     answerNetProgress(50, 100);
+
+    // Every failure is tried again; the error is reported when the attempts
+    // are spent.
     answerNetError();
+    assert(netCallback);
+    answerNetError();
+    assert(netCallback);
+    answerNetError();
+    assert(!netCallback);
 
     char expected[TICNAME_MAX * 2];
     sprintf(expected, ">export linuxarm smoke\nGET %s [50%%]\nfile downloading error :(\n>\n", netUrl);
@@ -800,8 +808,119 @@ static void testExportError(void)
     hostFree(host);
 }
 
+// A sporadic download failure is tried again, and a later success is not
+// reported as an error.
+static void testExportRetry(void)
+{
+    Host* host = hostNew("export linuxarm smoke");
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+    assert(netCallback);
+    assert(strcmp(netUrl, "/export/" TIC_VERSION_DIR "/linuxarm") == 0);
+
+    answerNetError();
+    assert(netCallback);
+    assert(strcmp(netUrl, "/export/" TIC_VERSION_DIR "/linuxarm") == 0);
+
+    answerNetError();
+    assert(netCallback);
+
+    const u8 stub[] = "stub";
+    answerNetDone(stub, sizeof stub - 1);
+
+    assert(said(host, "smoke exported :)"));
+    assert(!said(host, "file downloading error"));
+
+    tic_fs_delfile(host->fs, "smoke");
+    hostFree(host);
+
+    puts("export retry ok");
+}
+
+// The export's page stage retries its own request, not the stub's.
+static void testExportHtmlPageRetry(void)
+{
+    Host* host = hostNew("export html smoke");
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+    assert(netCallback);
+    assert(strcmp(netUrl, "/export/" TIC_VERSION_DIR "/html") == 0);
+
+    // The stub arrives; the page is asked for.
+    const u8 stub[] = "stub";
+    answerNetDone(stub, sizeof stub - 1);
+    assert(netCallback);
+
+    char page[TICNAME_MAX];
+    sprintf(page, "/js/" TIC_VERSION_DIR "/index.html");
+    assert(strcmp(netUrl, page) == 0);
+
+    answerNetError();
+    assert(netCallback);
+    assert(strcmp(netUrl, page) == 0);
+
+    answerNetError();
+    assert(netCallback);
+
+    answerNetError();
+    assert(!netCallback);
+    assert(said(host, "file downloading error"));
+
+    hostFree(host);
+
+    puts("export page retry ok");
+}
+
 // The --cmd batch: when the launch keeps its commands and every one of them has
 // run, the host is told to show the console again for the next run.
+// A stub that needed a retry does not spend the page's attempts: the page
+// stage starts its own three.
+static void testExportHtmlStubRetry(void)
+{
+    Host* host = hostNew("export html smoke");
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+    assert(netCallback);
+
+    answerNetError();
+    assert(netCallback);
+
+    // The stub arrives on its second attempt; the page is then asked for.
+    const u8 stub[] = "stub";
+    answerNetDone(stub, sizeof stub - 1);
+    assert(netCallback);
+
+    char page[TICNAME_MAX];
+    sprintf(page, "/js/" TIC_VERSION_DIR "/index.html");
+    assert(strcmp(netUrl, page) == 0);
+
+    // The page's own three attempts, none spent by the stub's retry.
+    answerNetError();
+    assert(netCallback);
+    answerNetError();
+    assert(netCallback);
+
+    answerNetError();
+    assert(!netCallback);
+    assert(said(host, "file downloading error"));
+
+    hostFree(host);
+
+    puts("export stub retry ok");
+}
+
 static void testReplay(void)
 {
     Host* host = hostNew("run");
@@ -2810,6 +2929,9 @@ int main(void)
     testExportNative();
     testExportProgress();
     testExportError();
+    testExportRetry();
+    testExportHtmlPageRetry();
+    testExportHtmlStubRetry();
     testReplay();
     testRunCountsOnAnswer();
     testExport(true);
