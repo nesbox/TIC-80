@@ -355,6 +355,7 @@ static void font2ram(tic_mem* memory)
 void tic_api_reset(tic_mem* memory)
 {
     tic_core* core = (tic_core*)memory;
+    core->resets++;
 
     // keyboard state is critical and must be preserved across API resets.
     // Often `tic_api_reset` is called to effect transitions between modes
@@ -462,11 +463,28 @@ s32 tic_api_vbank(tic_mem* tic, s32 bank)
     return prev;
 }
 
+// The script bindings report a BOOT error through the host's callback; the
+// boot call watches it so TIC never runs on top of a failed BOOT.
+static struct
+{
+    ErrorOutput error;
+    bool failed;
+} BootError;
+
+static void onBootError(void* data, const char* info)
+{
+    BootError.failed = true;
+    BootError.error(data, info);
+}
+
 void tic_core_tick(tic_mem* tic, tic_tick_data* data)
 {
     tic_core* core = (tic_core*)tic;
 
     core->data = data;
+
+    if(core->state.failed)
+        return;
 
 #ifndef TIC80_FFT_UNSUPPORTED
     if(fftEnabled)
@@ -512,7 +530,29 @@ void tic_core_tick(tic_mem* tic, tic_tick_data* data)
 
         if(done)
         {
+            const u32 resets = core->resets;
+
+            BootError.error = data->error;
+            BootError.failed = false;
+            data->error = onBootError;
+
             config->boot(tic);
+
+            data->error = BootError.error;
+
+            // The host may reset the core from its error callback: that state
+            // is the host's, not ours to overwrite.
+            if(core->resets != resets)
+                return;
+
+            if(BootError.failed)
+            {
+                // The error is reported and the runtime stays uninitialized:
+                // the blit's callbacks are not reached and TIC never runs.
+                core->state.failed = true;
+                return;
+            }
+
             core->state.tick = config->tick;
             core->state.callback = config->callback;
             core->state.initialized = true;

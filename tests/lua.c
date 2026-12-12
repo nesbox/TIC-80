@@ -65,6 +65,106 @@ static void setCode(tic_mem* tic, const char* code)
     snprintf(tic->cart.code.data, sizeof(tic->cart.code.data), "%s", code);
 }
 
+static s32 BootErrorCalls;
+static s32 BootTraceCalls;
+static char BootErrorText[TICNAME_MAX];
+
+static void onBootError(void* data, const char* message)
+{
+    (void)data;
+    BootErrorCalls++;
+    snprintf(BootErrorText, sizeof BootErrorText, "%s", message);
+}
+
+static void onBootTrace(void* data, const char* text, u8 color)
+{
+    (void)data;
+    (void)text;
+    (void)color;
+    BootTraceCalls++;
+}
+
+static u64 onBootCounter(void* data)
+{
+    (void)data;
+    return 0;
+}
+
+static u64 onBootFreq(void* data)
+{
+    (void)data;
+    return 1;
+}
+
+static void testBootErrorHalts(tic_mem* tic)
+{
+    tic_api_reset(tic);
+    setCode(tic, "function BOOT() error('BOOT error') end\nfunction TIC() trace('TIC ran') end\n");
+    tic->cart.lang = 0;
+
+    BootErrorCalls = BootTraceCalls = 0;
+    BootErrorText[0] = '\0';
+
+    static tic_tick_data data = {
+        .error = onBootError,
+        .trace = onBootTrace,
+        .counter = onBootCounter,
+        .freq = onBootFreq,
+    };
+
+    tic_core_tick(tic, &data);
+    assert(BootErrorCalls == 1);
+    assert(strstr(BootErrorText, "BOOT error"));
+    assert(BootTraceCalls == 0);
+
+    // The halted runtime leaves initialized off: the blit reaches no script
+    // callbacks, and a second frame does not run TIC either.
+    tic_core* core = (tic_core*)tic;
+    assert(core->state.failed);
+    assert(!core->state.initialized);
+    tic_core_blit(tic);
+
+    tic_core_tick(tic, &data);
+    assert(BootErrorCalls == 1);
+    assert(BootTraceCalls == 0);
+
+    puts("boot error halts ok");
+}
+
+static tic_mem* ResetTic;
+
+static void onBootResetError(void* data, const char* message)
+{
+    (void)data;
+    (void)message;
+    tic_api_reset(ResetTic);
+}
+
+static void testBootErrorHostReset(tic_mem* tic)
+{
+    tic_api_reset(tic);
+    setCode(tic, "function BOOT() error('BOOT error') end\nfunction TIC() trace('TIC ran') end\n");
+    tic->cart.lang = 0;
+
+    ResetTic = tic;
+    static tic_tick_data data = {
+        .error = onBootResetError,
+        .trace = onBootTrace,
+        .counter = onBootCounter,
+        .freq = onBootFreq,
+    };
+
+    tic_core_tick(tic, &data);
+
+    // The host's reset from its error callback stands, and the blit is safe.
+    tic_core* core = (tic_core*)tic;
+    assert(!core->state.initialized);
+    assert(!core->state.failed);
+    tic_core_blit(tic);
+
+    puts("boot error host reset ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -117,6 +217,8 @@ int main(void)
     assert(Script->errorLine(tic, "[string \"-- title:  a very long cart title that goes o...\"]:5: boom") == 5);
 
     testUtf8Print(tic);
+    testBootErrorHalts(tic);
+    testBootErrorHostReset(tic);
 
     tic_core_close(tic);
     puts("Lua runtime tests passed");

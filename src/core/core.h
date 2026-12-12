@@ -170,6 +170,7 @@ typedef struct
     bool has_bdr;
 #endif
     bool initialized;
+    bool failed;
 } tic_core_state_data;
 
 #if defined(BUILD_RENDER_CACHE)
@@ -199,6 +200,7 @@ typedef struct
     s32 samplerate;
     tic_tick_data* data;
     tic_core_state_data state;
+    u32 resets;
 
 #if defined(BUILD_RENDER_CACHE)
     struct
