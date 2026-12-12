@@ -203,6 +203,121 @@ static void testMusicDelayJump(tic_mem* tic)
     puts("music delay jump ok");
 }
 
+// A track whose row `row` jumps to `beat` of frame 0.
+static void setupJumpTrack(tic_mem* tic, s32 row, s32 beat)
+{
+    tic_track* track = &tic->ram->music.tracks.data[0];
+
+    memset(track, 0, sizeof *track);
+    memset(&tic->ram->music.patterns, 0, sizeof tic->ram->music.patterns);
+
+    tic_tool_set_pattern_id(track, 0, 0, PATTERN_START);
+
+    tic->ram->music.patterns.data[0].rows[row].command = tic_music_cmd_jump;
+    tic->ram->music.patterns.data[0].rows[row].param1 = 0; // frame
+    tic->ram->music.patterns.data[0].rows[row].param2 = (u8)beat;
+}
+
+// A backward jump with loop off ends the song: the export path asks for no
+// loop, and a jump inside one frame must not repeat it forever.
+static void testMusicJumpNoLoop(tic_mem* tic)
+{
+    setupJumpTrack(tic, 1, 0);
+
+    tic_api_music(tic, 0, 0, 0, false, false, -1, -1);
+
+    s32 ticks = 0;
+
+    while(ticks < 30 && tic->ram->music_state.flag.music_status == tic_music_play)
+    {
+        tic_core_sound_tick_start(tic);
+        ticks++;
+    }
+
+    assert(ticks < 30);
+    assert(tic->ram->music_state.flag.music_status != tic_music_play);
+
+    puts("music jump no loop ok");
+}
+
+// A forward jump is a skip, not a repeat: loop off keeps playing.
+static void testMusicJumpForward(tic_mem* tic)
+{
+    setupJumpTrack(tic, 1, 2);
+
+    tic_api_music(tic, 0, 0, 0, false, false, -1, -1);
+
+    for(s32 i = 0; i < 30; i++)
+        tic_core_sound_tick_start(tic);
+
+    assert(tic->ram->music_state.flag.music_status == tic_music_play);
+    assert(tic->ram->music_state.music.row >= 8);
+
+    puts("music jump forward ok");
+}
+
+// A jump to the row it sits on is a timing reset, not a loop: it must not
+// end a non-looping song.
+static void testMusicJumpSameRow(tic_mem* tic)
+{
+    setupJumpTrack(tic, 4, 1); // row 4 to beat 1, which is row 4 again
+
+    tic_api_music(tic, 0, 0, 0, false, false, -1, -1);
+
+    for(s32 i = 0; i < 36; i++)
+        tic_core_sound_tick_start(tic);
+
+    assert(tic->ram->music_state.flag.music_status == tic_music_play);
+
+    puts("music jump same row ok");
+}
+
+// A jump back to an earlier frame ends a non-looping song too.
+static void testMusicJumpBackFrame(tic_mem* tic)
+{
+    tic_track* track = &tic->ram->music.tracks.data[0];
+
+    memset(track, 0, sizeof *track);
+    memset(&tic->ram->music.patterns, 0, sizeof tic->ram->music.patterns);
+
+    tic_tool_set_pattern_id(track, 0, 0, PATTERN_START);
+    tic_tool_set_pattern_id(track, 1, 0, PATTERN_START + 1);
+
+    tic->ram->music.patterns.data[1].rows[0].command = tic_music_cmd_jump;
+    tic->ram->music.patterns.data[1].rows[0].param1 = 0; // frame 0
+    tic->ram->music.patterns.data[1].rows[0].param2 = 0; // beat 0
+
+    tic_api_music(tic, 0, 1, 0, false, false, -1, -1);
+
+    s32 ticks = 0;
+
+    while(ticks < 30 && tic->ram->music_state.flag.music_status == tic_music_play)
+    {
+        tic_core_sound_tick_start(tic);
+        ticks++;
+    }
+
+    assert(ticks < 30);
+    assert(tic->ram->music_state.flag.music_status != tic_music_play);
+
+    puts("music jump back frame ok");
+}
+
+// With loop on the same backward jump repeats the frame, as before.
+static void testMusicJumpLoop(tic_mem* tic)
+{
+    setupJumpTrack(tic, 1, 0);
+
+    tic_api_music(tic, 0, 0, 0, true, false, -1, -1);
+
+    for(s32 i = 0; i < 30; i++)
+        tic_core_sound_tick_start(tic);
+
+    assert(tic->ram->music_state.flag.music_status == tic_music_play);
+
+    puts("music jump loop ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -214,6 +329,11 @@ int main(void)
     testMusicDelayWrap(tic);
     testMusicDelayOneRowWrap(tic);
     testMusicDelayJump(tic);
+    testMusicJumpNoLoop(tic);
+    testMusicJumpForward(tic);
+    testMusicJumpSameRow(tic);
+    testMusicJumpBackFrame(tic);
+    testMusicJumpLoop(tic);
 
     tic_core_close(tic);
     puts("sound ok");

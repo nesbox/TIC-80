@@ -318,8 +318,17 @@ static void processMusic(tic_mem* memory)
 
     if(row != music_state->music.row && jumpCmd->active)
     {
+        const s32 jumpRow = jumpCmd->beat * NOTES_PER_BEAT;
+
+        // loop off: a jump back would repeat the song, so it ends here
+        if(!music_state->flag.music_loop && (jumpCmd->frame < music_state->music.frame || (jumpCmd->frame == music_state->music.frame && jumpRow < music_state->music.row)))
+        {
+            stopMusic(memory);
+            return;
+        }
+
         music_state->music.frame = (s8)(jumpCmd->frame);
-        row = jumpCmd->beat * NOTES_PER_BEAT;
+        row = jumpRow;
         core->state.music.ticks = row2tick(core, track, row);
         memset(jumpCmd, 0, sizeof(tic_jump_command));
 
