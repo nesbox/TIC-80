@@ -70,6 +70,7 @@ static const String miniscript_post_harness()
 }
 
 static bool _miniscriptInitialized = false;
+static IntrinsicSet intrinsicSet;
 
 struct TICMiniScriptState
 {
@@ -87,6 +88,7 @@ struct TICMiniScriptState
             this->error = true;
             this->errorString += s;
             if (lineBreak) this->errorString += "\n"; });
+        interpreter.set_Intrinsics(intrinsicSet);
     }
 };
 
@@ -1563,6 +1565,13 @@ void StaticInitMiniScript()
         }
 
         return IntrinsicResult(tic80ModuleValue); });
+
+    intrinsicSet = IntrinsicSet::Core();
+    intrinsicSet.Remove("input");
+    intrinsicSet.Remove("reset");
+    intrinsicSet.Remove("_in");
+    intrinsicSet.Remove("_out");
+    intrinsicSet.Add(f);
 
     _miniscriptInitialized = true;
 }
