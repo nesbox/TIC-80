@@ -51,6 +51,9 @@ set(TIC80_TANMATSU_STUDIO_SRCS
     ${TIC80_SRC}/studio/screens/console.c
     ${TIC80_SRC}/studio/screens/surf.c
     ${TIC80_BACKEND}/net.c
+    # The shared half: tic_net_get, bridged onto the backend's tic_net_request.
+    ${TIC80_SRC}/studio/net.c
+    ${TIC80_SRC}/studio/account.c
     ${TIC80_SRC}/studio/clipboard.c
     ${TIC80_SRC}/studio/editors/code/text.c
     ${TIC80_SRC}/studio/editors/code/find.c
