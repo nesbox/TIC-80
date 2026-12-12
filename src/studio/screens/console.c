@@ -1513,22 +1513,25 @@ static void insertInputText(Console* console, const char* text)
 {
     s32 size = (s32)(strlen(text));
     s32 offset = getInputOffset(console);
+    s32 room = CONSOLE_BUFFER_SIZE - offset;
 
-    if(size < CONSOLE_BUFFER_SIZE - offset)
+    if(room > 0)
     {
         char* pos = console->text + offset;
         u8* color = console->color + offset;
+        s32 len = (s32)(strlen(pos));
 
+        // The moved tail and its terminator must stay inside the buffer.
+        if(size + len < room)
         {
-            s32 len = (s32)(strlen(pos));
             memmove(pos + size, pos, len);
             memmove(color + size, color, len);
+
+            memcpy(pos, text, size);
+            memset(color, CONSOLE_INPUT_COLOR, size);
+
+            console->input.pos += size;
         }
-
-        memcpy(pos, text, size);
-        memset(color, CONSOLE_INPUT_COLOR, size);
-
-        console->input.pos += size;
     }
 
     clearSelection(console);
@@ -4987,13 +4990,23 @@ static void fillHistory(Console* console)
 {
     if(console->history.size)
     {
-        console->input.pos = 0;
-        memset(console->input.text, '\0', strlen(console->input.text));
+        const s32 offset = (s32)(console->input.text - console->text);
+        const s32 room = CONSOLE_BUFFER_SIZE - offset - 1;
 
-        const char* item = console->history.items[console->history.index];
-        strcpy(console->input.text, item);
-        memset(console->color + getInputOffset(console), CONSOLE_INPUT_COLOR, strlen(item));
-        processConsoleEnd(console);
+        // The recall at the buffer's end carries only the room left.
+        if(room > 0)
+        {
+            const char* item = console->history.items[console->history.index];
+            const s32 size = MIN((s32)strlen(item), room);
+
+            console->input.pos = 0;
+            memset(console->input.text, '\0', strlen(console->input.text));
+
+            memcpy(console->input.text, item, size);
+            console->input.text[size] = '\0';
+            memset(console->color + offset, CONSOLE_INPUT_COLOR, size);
+            processConsoleEnd(console);
+        }
     }
 }
 
