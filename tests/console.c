@@ -1303,6 +1303,124 @@ static void testMiddlePaste(void)
     puts("middle paste ok");
 }
 
+// Prints `text` until a message no longer moves the cursor: the tail is
+// pinned to the buffer's last row. The row it returns holds the prompt.
+static s32 fillToBufferEnd(Host* host, const char* text)
+{
+    s32 row = -1;
+
+    for(s32 i = 0; i < 2000; i++)
+    {
+        row = host->console->cursor.pos.y;
+        console_trace(host->console, text, tic_color_white);
+
+        if(host->console->cursor.pos.y == row)
+            break;
+    }
+
+    assert(host->console->cursor.pos.y == row);
+    return row;
+}
+
+// A full buffer wraps on its last row, and the line's first letter stays: it
+// used to be written past the buffer and lost by the next scroll.
+static void testWrapAtBufferEnd(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    static const char Message[] = "This message confirms that the trace command does the proper line wrapping.";
+    static const char Wrapped[] = "command does the proper line wrapping.";
+
+    const s32 row = fillToBufferEnd(host, Message);
+
+    // The wrapped line is the row above the prompt, its first letter intact.
+    const char* line = host->console->text + (row - 1) * ConsoleRow;
+    assert(memcmp(line, Wrapped, sizeof Wrapped - 1) == 0);
+
+    hostFree(host);
+    puts("wrap at buffer end ok");
+}
+
+// On the buffer's last row the prompt has room for one line: a recalled
+// command longer than that must be cut, not copied past the buffer.
+static void testHistoryAtBufferEnd(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    static char command[200];
+    memset(command, 'a', sizeof command - 1);
+
+    // Type and run it: the console keeps it in its history.
+    tic_sys_clipboard_set(command);
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    hostTick(host);
+    pressKey(host, tic_key_return, 0);
+    hostTick(host);
+
+    fillToBufferEnd(host, "fill the console buffer to its last row");
+
+    // Recall it: the prompt has ConsoleRow - 1 cells left, less the terminator.
+    pressKey(host, tic_key_up, 0);
+    hostTick(host);
+
+    assert(host->console->input.pos <= ConsoleRow - 2);
+    assert(memcmp(host->console->input.text, command, host->console->input.pos) == 0);
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("history at buffer end ok");
+}
+
+// The prompt at the buffer's last row holds one line: a paste that would push
+// the input's end past the buffer is refused, not written out of bounds.
+static void testPasteAtBufferEnd(void)
+{
+    Host* host = hostNew(NULL);
+    ConsoleAsk ask = hostTick(host);
+
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    fillToBufferEnd(host, "fill the console buffer to its last row");
+
+    static char line[ConsoleRow - 1];
+    memset(line, 'b', sizeof line - 1);
+
+    tic_sys_clipboard_set(line);
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    hostTick(host);
+
+    assert(host->console->input.pos == ConsoleRow - 2);
+    assert(host->console->input.text[ConsoleRow - 2] == '\0');
+
+    // One cell into the line, a paste would move the terminator past the buffer.
+    pressKey(host, tic_key_left, 0);
+    hostTick(host);
+
+    tic_sys_clipboard_set("x");
+    pressKey(host, tic_key_v, tic_key_ctrl);
+    hostTick(host);
+
+    assert(host->console->input.pos == ConsoleRow - 3);
+    assert(host->console->input.text[ConsoleRow - 2] == '\0');
+
+    free(Clipboard);
+    Clipboard = NULL;
+    hostFree(host);
+
+    puts("paste at buffer end ok");
+}
+
 static void testExportHelp(void)
 {
     Host* host = hostNew("export help smoke.md");
@@ -2706,6 +2824,9 @@ int main(void)
     testCellLine();
     testCellBoxJunction();
     testMiddlePaste();
+    testWrapAtBufferEnd();
+    testHistoryAtBufferEnd();
+    testPasteAtBufferEnd();
     testExportHelp();
     testErrorLink();
     testShelfLogin();
