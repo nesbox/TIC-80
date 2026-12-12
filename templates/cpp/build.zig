@@ -27,6 +27,8 @@ pub fn build(b: *std.Build) void {
             "-Wsign-conversion",
             "-MP",
             "-fno-exceptions",
+            "-Wno-nonnull", // VRAM starts at address 0
+            "-fno-delete-null-pointer-checks",
             "-std=c++20", // <- select your c++ standard
         },
     });
