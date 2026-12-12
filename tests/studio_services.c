@@ -240,6 +240,38 @@ static void testFilesystem(tic_fs* fs)
     puts("fs ok");
 }
 
+static void testSaveWorking(tic_fs* fs)
+{
+    // A mount with no local storage, as the site: the working-directory write
+    // fails and the capture goes to the app root.
+    tic_fs_changedir(fs, "site-mount");
+
+    const char* path = tic_fs_savefile(fs, "shot.gif", "gif", 3);
+    assert(path);
+
+    char saved[TICNAME_MAX * 3];
+    snprintf(saved, sizeof saved, "%s", path);
+    assert(strcmp(saved, tic_fs_pathroot(fs, "shot.gif")) == 0);
+    assert(fs_exists(tic_fs_pathroot(fs, "shot.gif")));
+
+    tic_fs_homedir(fs);
+    tic_fs_delfile(fs, "shot.gif");
+
+    // A local directory keeps the capture where the prompt points.
+    tic_fs_changedir(fs, "downloads");
+
+    path = tic_fs_savefile(fs, "shot.gif", "gif", 3);
+    assert(path);
+    snprintf(saved, sizeof saved, "%s", path);
+    assert(strcmp(saved, tic_fs_path(fs, "shot.gif")) == 0);
+    assert(fs_exists(tic_fs_pathroot(fs, "downloads/shot.gif")));
+
+    tic_fs_delfile(fs, "shot.gif");
+    tic_fs_dirback(fs);
+
+    puts("save working ok");
+}
+
 static void testConfig(tic_mem* tic, tic_fs* fs)
 {
     Host host = {0};
@@ -685,6 +717,7 @@ int main(void)
     assert(tic);
 
     testFilesystem(fs);
+    testSaveWorking(fs);
     testConfig(tic, fs);
     testCart(tic, fs);
 

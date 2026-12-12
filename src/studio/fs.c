@@ -156,6 +156,20 @@ const char* tic_fs_path(tic_fs* fs, const char* name)
     return tic_fs_pathroot(fs, path);
 }
 
+const char* tic_fs_savefile(tic_fs* fs, const char* name, const void* data, s32 size)
+{
+    const char* path = tic_fs_path(fs, name);
+
+    if(fs_write(path, data, size))
+        return path;
+
+    // The working directory cannot take the file (a mount with no local
+    // storage, a read-only folder): the app root does.
+    path = tic_fs_pathroot(fs, name);
+
+    return fs_write(path, data, size) ? path : NULL;
+}
+
 static bool isRoot(tic_fs* fs)
 {
     return fs->work[0] == '\0';
