@@ -181,10 +181,7 @@ const char* tic_tool_cart_name(const char* name)
 
     strcpy(path, name);
 
-    size_t ps = strlen(path);
-    size_t es = STRLEN(CART_EXT);
-
-    if(!(ps > es && strstr(path, CART_EXT) + es == path + ps))
+    if(!tic_tool_has_ext(path, CART_EXT))
         strcat(path, CART_EXT);
 
     return path;

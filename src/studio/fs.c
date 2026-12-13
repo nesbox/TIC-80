@@ -187,7 +187,9 @@ static bool isPublicRoot(tic_fs* fs)
 
 static bool isPublic(tic_fs* fs)
 {
-    return memcmp(fs->work, PublicDir, STRLEN(PublicDir)) == 0;
+    const size_t len = strlen(PublicDir);
+
+    return strncmp(fs->work, PublicDir, len) == 0 && (fs->work[len] == '\0' || fs->work[len] == '/');
 }
 
 #if defined(TIC_SHELF_MOUNT)
@@ -1390,7 +1392,9 @@ static fs_result siteError(const net_get_data* netData)
 // The directory a path names, relative to the site's root.
 static void siteDirOf(tic_fs* fs, const char* path, char* out, s32 size)
 {
-    const char* cwd = fs->work + strlen(PublicDir);
+    // A path through the site's own directory from the root starts at the
+    // site's root, where the working directory is.
+    const char* cwd = isPublic(fs) ? fs->work + strlen(PublicDir) : "";
 
     if(*cwd == '/')
         cwd++;
@@ -1413,6 +1417,7 @@ static void siteDirOf(tic_fs* fs, const char* path, char* out, s32 size)
 
 static void siteSplit(tic_fs* fs, const char* path, char* dir, s32 dirSize, char* name, s32 nameSize)
 {
+    const bool absolute = *path == '/';
     char rel[TICNAME_MAX];
     copyString(rel, sizeof rel, path);
 
@@ -1426,12 +1431,23 @@ static void siteSplit(tic_fs* fs, const char* path, char* dir, s32 dirSize, char
     if(slash)
     {
         *slash = '\0';
-        siteDirOf(fs, ptr, dir, dirSize);
+
+        // A leading slash is the site's root, as it is the local mount's: the
+        // path's own folder, not the working directory's.
+        if(absolute)
+            copyString(dir, dirSize, ptr);
+        else
+            siteDirOf(fs, ptr, dir, dirSize);
+
         copyString(name, nameSize, slash + 1);
     }
     else
     {
-        siteDirOf(fs, "", dir, dirSize);
+        if(absolute)
+            copyString(dir, dirSize, "");
+        else
+            siteDirOf(fs, "", dir, dirSize);
+
         copyString(name, nameSize, ptr);
     }
 }
@@ -2506,8 +2522,42 @@ void tic_fs_load(tic_fs* fs, const char* path, fs_load_done_cb onDone, void* dat
     tic_fs_load_token(fs, path, 0, onDone, data);
 }
 
+#if defined(BUILD_EDITORS) || defined(BUILD_SURF)
+// The site-root path when `path` names the site through the host: "host/cart"
+// from the root, "/host/cart" from anywhere; NULL for a local path (#2433).
+static const char* sitePath(tic_fs* fs, const char* path)
+{
+    if(fs->mount)
+        return NULL;
+
+    const bool absolute = *path == '/';
+
+    if(absolute)
+        path++;
+    else if(!isRoot(fs))
+        return NULL;
+
+    const size_t len = strlen(PublicDir);
+
+    if(strncmp(path, PublicDir, len) == 0 && path[len] == '/')
+        return path + len; // the leading slash keeps it at the site's root
+
+    return NULL;
+}
+#endif
+
 void tic_fs_load_token(tic_fs* fs, const char* path, s32 token, fs_load_done_cb onDone, void* data)
 {
+#if defined(BUILD_EDITORS) || defined(BUILD_SURF)
+    const char* site = sitePath(fs, path);
+
+    if(site)
+    {
+        SiteOps.load(fs, site, token, onDone, data);
+        return;
+    }
+#endif
+
     fsMount(fs)->load(fs, path, token, onDone, data);
 }
 
