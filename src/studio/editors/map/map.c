@@ -148,8 +148,15 @@ void map_select_page(Map* map, s32 page)
 
 void mapSetBpp(Map* map, tic_bpp bpp)
 {
-    if(isIdle(map))
+    // No idle gate: the host syncs every bank, and an inactive map editor is
+    // never ticked, so a skipped depth would stay stale.
+    if(map->sheet.blit.mode != bpp)
+    {
         tic_blit_update_bpp(&map->sheet.blit, bpp);
+
+        if(map->deps.bppChanged)
+            map->deps.bppChanged(map->deps.host, bpp);
+    }
 }
 
 void map_toggle_sheet(Map* map)
@@ -1322,7 +1329,13 @@ void initMap(Map* map, const MapDeps* deps, tic_map* src)
     map->anim.movie = resetMovie(&map->anim.idle);
 
     normalizeMap(&map->scroll.x, &map->scroll.y);
-    tic_blit_update_bpp(&map->sheet.blit, TIC_DEFAULT_BIT_DEPTH);
+
+    tic_bpp bpp = deps->bpp;
+
+    if(bpp != tic_bpp_1 && bpp != tic_bpp_2 && bpp != tic_bpp_4)
+        bpp = TIC_DEFAULT_BIT_DEPTH;
+
+    tic_blit_update_bpp(&map->sheet.blit, bpp);
 }
 
 void freeMap(Map* map)

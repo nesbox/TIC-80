@@ -31,13 +31,18 @@
 
 typedef struct Map Map;
 
-// What the host gives the editor once: the machine, the pointer states, and the
-// two mode switches only the studio can perform.
+// What the host gives the editor once: the machine, the pointer states, the
+// sheet depth the host remembers, and the two mode switches only the studio
+// can perform.
 typedef struct
 {
     void* host;
     tic_mem* tic;
     MouseState* mouse;
+
+    // The sheet depth a new editor starts in; a toggle reports the one it moved to.
+    tic_bpp bpp;
+    void (*bppChanged)(void* host, tic_bpp bpp);
 
     void (*openWorld)(void* host);
     void (*openMap)(void* host);

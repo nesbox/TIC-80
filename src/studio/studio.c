@@ -1815,9 +1815,9 @@ static void refreshEditorView(Studio* studio)
 #endif
 
 #if defined(BUILD_EDITORS)
-// The sprite editor's bit depth: the next session starts there, and every
-// bank editor follows the one choice.
-static void onSpriteBppChanged(void* host, tic_bpp bpp)
+// The sheet bit depth: the next session starts there, and every bank editor,
+// sprite and map, follows the one choice.
+static void onSheetBppChanged(void* host, tic_bpp bpp)
 {
     static bool applying;
     if(applying) return;
@@ -1832,6 +1832,10 @@ static void onSpriteBppChanged(void* host, tic_bpp bpp)
     for(s32 i = 0; i < TIC_EDITOR_BANKS; i++)
         if(studio->banks.sprite[i])
             spriteSetBpp(studio->banks.sprite[i], bpp);
+
+    for(s32 i = 0; i < TIC_EDITOR_BANKS; i++)
+        if(studio->banks.map[i])
+            mapSetBpp(studio->banks.map[i], bpp);
 
     applying = false;
 }
@@ -1868,6 +1872,8 @@ static void initModules(Studio* studio)
             .host = studio,
             .tic = tic,
             .mouse = studio->mouse.state,
+            .bpp = getConfig(studio)->options.spriteBpp,
+            .bppChanged = onSheetBppChanged,
             .openWorld = mapOpenWorld,
             .openMap = mapOpenMap,
         };
@@ -1890,7 +1896,7 @@ static void initModules(Studio* studio)
             .tic = tic,
             .mouse = studio->mouse.state,
             .bpp = getConfig(studio)->options.spriteBpp,
-            .bppChanged = onSpriteBppChanged,
+            .bppChanged = onSheetBppChanged,
             .tooltip = spriteTooltip,
         };
 
