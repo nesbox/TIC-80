@@ -1834,6 +1834,104 @@ static void testSiteLoadListsMiss(void)
     puts("site load miss ok");
 }
 
+// A path through the site's directory reaches the site from the root: the
+// load splits the host off instead of looking on the disk (#2433).
+static void testSiteLoadFromRoot(void)
+{
+    Site site;
+    siteSetup(&site);
+    tic_fs_homedir(site.fs);
+
+    Answer load = {0};
+    static const u8 Cart[] = {0x01, 0x02};
+
+    tic_fs_load(site.fs, TIC_HOST "/demo.tic", onLoad, &load);
+    assert(strcmp(NetUrl, "/json?fn=dir&path=") == 0);
+
+    answerJson(SiteListing);
+    assert(strcmp(NetUrl, "/cart/abc/demo.tic") == 0);
+
+    answerData(Cart, sizeof Cart);
+    assert(load.result.code == FS_OK);
+    assert(strcmp(load.name, "demo.tic") == 0);
+
+    siteTeardown(&site);
+    puts("site load from root ok");
+}
+
+// The host's own name contains ".tic": only the suffix is an extension, so a
+// path through the site keeps its one .tic (#2433).
+static void testSiteCartName(void)
+{
+    assert(strcmp(tic_tool_cart_name(TIC_HOST "/demo.tic"), TIC_HOST "/demo.tic") == 0);
+    assert(strcmp(tic_tool_cart_name("a.tic/demo.tic"), "a.tic/demo.tic") == 0);
+    assert(strcmp(tic_tool_cart_name("demo"), "demo.tic") == 0);
+
+    puts("site cart name ok");
+}
+
+// The absolute form of a site path reaches the site from a local folder, as
+// the site's own stat does; the relative form stays local there (#2433).
+static void testSiteLoadAbsoluteFromLocal(void)
+{
+    Site site;
+    siteSetup(&site);
+    tic_fs_homedir(site.fs);
+    assert(tic_fs_makedir(site.fs, "local") == 0);
+    tic_fs_changedir(site.fs, "local");
+
+    Answer load = {0};
+    static const u8 Cart[] = {0x05, 0x06};
+
+    tic_fs_load(site.fs, "/" TIC_HOST "/demo.tic", onLoad, &load);
+    assert(strcmp(NetUrl, "/json?fn=dir&path=") == 0);
+
+    answerJson(SiteListing);
+    assert(strcmp(NetUrl, "/cart/abc/demo.tic") == 0);
+
+    answerData(Cart, sizeof Cart);
+    assert(load.result.code == FS_OK);
+    assert(strcmp(load.name, "demo.tic") == 0);
+
+    // The relative form deliberately stays local outside the site's own cwd.
+    {
+        Answer relative = {0};
+        tic_fs_load(site.fs, TIC_HOST "/demo.tic", onLoad, &relative);
+        assert(relative.result.code == FS_NOT_FOUND);
+        assert(!netCallbackPending());
+    }
+
+    tic_fs_homedir(site.fs);
+    tic_fs_deldir(site.fs, "local");
+    siteTeardown(&site);
+    puts("site load absolute ok");
+}
+
+// An absolute site path anchors at the site's root even from a site folder:
+// "/host/demo.tic" is the root cart, not the one in the current folder (#2433).
+static void testSiteLoadAbsoluteInSite(void)
+{
+    Site site;
+    siteSetup(&site);
+    tic_fs_changedir(site.fs, "games");
+
+    Answer load = {0};
+    static const u8 Cart[] = {0x07, 0x08};
+
+    tic_fs_load(site.fs, "/" TIC_HOST "/demo.tic", onLoad, &load);
+    assert(strcmp(NetUrl, "/json?fn=dir&path=") == 0);
+
+    answerJson(SiteListing);
+    assert(strcmp(NetUrl, "/cart/abc/demo.tic") == 0);
+
+    answerData(Cart, sizeof Cart);
+    assert(load.result.code == FS_OK);
+    assert(strcmp(load.name, "demo.tic") == 0);
+
+    siteTeardown(&site);
+    puts("site load absolute in site ok");
+}
+
 static void testSiteStat(void)
 {
     Site site;
@@ -3111,6 +3209,10 @@ int main(void)
     testSiteLegacyNames();
     testSiteLookupWithoutListing();
     testSiteLoadListsMiss();
+    testSiteLoadFromRoot();
+    testSiteLoadAbsoluteFromLocal();
+    testSiteLoadAbsoluteInSite();
+    testSiteCartName();
     testSiteStat();
     testSiteCover();
     testSiteWrites();
