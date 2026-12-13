@@ -161,6 +161,9 @@ static struct
     {
         bool state[tic_keys_count];
         bool pressed[tic_keys_count];
+        // Every key down this tick: the RAM buffer carries four, the gamepad
+        // mapping asks for any of them.
+        bool full[tic_keys_count];
         char text;
 
 #if defined(TOUCH_INPUT_SUPPORT)
@@ -745,19 +748,29 @@ static void processKeyboard()
             platform.keyboard.state[tic_key_ctrl] = false;
     }
 
-    for(s32 i = 0, c = 0; i < COUNT_OF(platform.keyboard.state) && c < TIC80_KEY_BUFFER; i++)
-        if(platform.keyboard.state[i]
-           // Some programmable keyboards will send key down and up events immediately.
-           // If the key was pressed and released in the same frame, report it as
-           // down for this frame so that it isn't missed. Lying about the key being
-           // currently down is the only way to communicate a key press without
-           // adding keyboard events to tic80_input.
-           || platform.keyboard.pressed[i]
+    for(s32 i = 0, c = 0; i < COUNT_OF(platform.keyboard.state); i++)
+    {
+        bool down = platform.keyboard.state[i]
+                    // Some programmable keyboards will send key down and up events immediately.
+                    // If the key was pressed and released in the same frame, report it as
+                    // down for this frame so that it isn't missed. Lying about the key being
+                    // currently down is the only way to communicate a key press without
+                    // adding keyboard events to tic80_input.
+                    || platform.keyboard.pressed[i];
+
 #if defined(TOUCH_INPUT_SUPPORT)
-           || platform.keyboard.touch.state[i]
+        if(platform.keyboard.touch.state[i])
+            down = true;
 #endif
-        )
+
+        platform.keyboard.full[i] = down;
+
+        if(down && c < TIC80_KEY_BUFFER)
             input->keyboard.keys[c++] = (tic_key)(i);
+    }
+
+    // The mapping reads the whole state; the buffer keeps its four keys.
+    studio_keyboard_state(platform.studio, platform.keyboard.full);
 
 #if defined(TOUCH_INPUT_SUPPORT)
     if(platform.keyboard.touch.state[tic_key_board])

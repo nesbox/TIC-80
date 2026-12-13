@@ -196,6 +196,56 @@ static void testClipboard(tic_mem* tic)
     puts("clipboard ok");
 }
 
+// The mapping polls the host's full key state: four held keys fill the RAM
+// buffer, and a mapped button behind them must still read (issue #2941).
+static void testMappedKeysBeyondBuffer(tic_mem* tic)
+{
+    static bool full[tic_keys_count];
+
+    memset(&tic->ram->input.keyboard, 0, sizeof tic->ram->input.keyboard);
+    tic->ram->input.keyboard.keys[0] = tic_key_1;
+    tic->ram->input.keyboard.keys[1] = tic_key_2;
+    tic->ram->input.keyboard.keys[2] = tic_key_3;
+    tic->ram->input.keyboard.keys[3] = tic_key_4;
+
+    tic->ram->mapping.data[0] = tic_key_up;
+    tic->ram->input.gamepads.data = 0;
+
+    // Without the full state the buffer cannot answer for the arrow.
+    tic_core_tick_io(tic);
+    assert(tic_api_btn(tic, 0) == 0);
+
+    memset(full, 0, sizeof full);
+    full[tic_key_1] = full[tic_key_2] = full[tic_key_3] = full[tic_key_4] = true;
+    full[tic_key_up] = true;
+    tic_core_set_keyboard_state(tic, full);
+
+    tic_core_tick_io(tic);
+    assert(tic_api_btn(tic, 0) != 0);
+
+    // key() still reports the four the buffer carries, not the arrow.
+    assert(tic_api_key(tic, tic_key_1));
+    assert(!tic_api_key(tic, tic_key_up));
+
+    // A mapping a cart poked past the enum must not index the full state.
+    tic->ram->mapping.data[0] = (u8)tic_keys_count;
+    tic->ram->input.gamepads.data = 0;
+    tic_core_tick_io(tic);
+    assert(tic_api_btn(tic, 0) == 0);
+
+    // Without the full state the buffer answers again.
+    tic_core_set_keyboard_state(tic, NULL);
+    tic->ram->mapping.data[0] = tic_key_up;
+    tic->ram->input.gamepads.data = 0;
+    tic_core_tick_io(tic);
+    assert(tic_api_btn(tic, 0) == 0);
+
+    tic->ram->mapping.data[0] = 0;
+    tic->ram->input.gamepads.data = 0;
+
+    puts("mapped keys beyond buffer ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -209,6 +259,7 @@ int main(void)
     testTextTyped(tic);
     testFlushText(tic);
     testClipboard(tic);
+    testMappedKeysBeyondBuffer(tic);
 
     tic_core_close(tic);
     puts("keyboard ok");

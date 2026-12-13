@@ -178,6 +178,23 @@ tic_point tic_api_mouse(tic_mem* memory)
                : (tic_point){memory->ram->input.mouse.x - TIC80_OFFSET_LEFT, memory->ram->input.mouse.y - TIC80_OFFSET_TOP};
 }
 
+// The gamepad mapping polls every key the host reports, not only the four the
+// RAM buffer carries: a mapped button must not hide behind held keys (#2941).
+static bool mapping_key_down(tic_mem* tic, u8 keycode)
+{
+    const bool* keys = ((tic_core*)tic)->keyboard_state;
+
+    if(keys)
+        return keycode < tic_keys_count && keys[keycode];
+
+    return tic_api_key(tic, keycode);
+}
+
+void tic_core_set_keyboard_state(tic_mem* memory, const bool* keys)
+{
+    ((tic_core*)memory)->keyboard_state = keys;
+}
+
 void tic_core_tick_io(tic_mem* tic)
 {
     tic_core* core = (tic_core*)tic;
@@ -185,8 +202,8 @@ void tic_core_tick_io(tic_mem* tic)
     // process gamepads mapping
     u8* keycodes = tic->ram->mapping.data;
     for(s32 i = 0; i < (s32)sizeof(tic_mapping); ++i)
-        if(keycodes[i] && tic_api_key(tic, keycodes[i]))
-            tic->ram->input.gamepads.data |= 1 << i;
+        if(keycodes[i] && mapping_key_down(tic, keycodes[i]))
+            tic->ram->input.gamepads.data |= 1u << i;
 
     // process gamepad
     for(s32 i = 0; i < COUNT_OF(core->state.gamepads.holds); i++)
