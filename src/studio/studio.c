@@ -3287,6 +3287,11 @@ const tic_mem* studio_mem(Studio* studio)
     return getMemory(studio);
 }
 
+void studio_keyboard_state(Studio* studio, const bool* state)
+{
+    tic_core_set_keyboard_state(studio->tic, state);
+}
+
 void studio_tick(Studio* studio, tic80_input input)
 {
     tic_mem* tic = studio->tic;

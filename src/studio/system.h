@@ -190,6 +190,9 @@ extern "C"
 
     const tic_mem* studio_mem(Studio* studio);
     void studio_tick(Studio* studio, tic80_input input);
+    // The host's full key state for the tick; NULL reverts to the four keys
+    // the machine's RAM buffer carries.
+    void studio_keyboard_state(Studio* studio, const bool* state);
     void studio_sound(Studio* studio);
     void studio_load(Studio* studio, const char* file);
     void studio_keymapchanged(Studio* studio, tic_layout keyboardLayout);
