@@ -169,7 +169,10 @@ tic_blitpal tic_tool_palette_blit(const tic_palette* srcpal, tic80_pixel_color_f
 
 bool tic_tool_has_ext(const char* name, const char* ext)
 {
-    return strcmp(name + strlen(name) - strlen(ext), ext) == 0;
+    const size_t len = strlen(name);
+    const size_t extLen = strlen(ext);
+
+    return len >= extLen && strcmp(name + len - extLen, ext) == 0;
 }
 
 const char* tic_tool_cart_name(const char* name)
