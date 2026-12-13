@@ -401,7 +401,8 @@ void exit();
 
 WASM_IMPORT("time")
 // Returns how many milliseconds have passed since game started.
-float time();
+// Named tic_time: the C library already has time().
+float tic_time();
 
 WASM_IMPORT("tstamp")
 // Returns the current Unix timestamp in seconds.

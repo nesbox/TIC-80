@@ -34,3 +34,7 @@ Or easy call it :)
 ```zsh
 zig build run
 ```
+
+## Additional Notes
+
+The `time()` API is declared as `tic_time()` because the C library already has a `time()` function: call `tic_time()` in your game. The wasm import is still named `time`.

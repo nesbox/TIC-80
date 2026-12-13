@@ -52,6 +52,8 @@ The script ```buildcart.sh``` does the above steps as a convenience.
 ## Additional Notes
 TIC-80 API functions that merely duplicate standard library functionality are not imported. Please use the `memcpy` and `memset` functions provided by the C standard library instead.
 
+The `time()` API is declared as `tic_time()` because the C library already has a `time()` function: call `tic_time()` in your game. The wasm import is still named `time`.
+
 ## Alternative Build System
 
 You can use [Zig](https://ziglang.org/) to build this template.
