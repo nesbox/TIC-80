@@ -2367,10 +2367,33 @@ static void onImportCommand(Console* console)
     }
 }
 
+// An export that writes over a cartridge destroys it on disk: a .tic is one,
+// and so is the file the console loaded, a PNG cart included (#2508).
+static bool isCartTarget(Console* console, const char* name)
+{
+    if(*console->loadedName && casecmp(name, console->loadedName) == 0)
+        return true;
+
+    const size_t len = strlen(name);
+    const size_t ext = STRLEN(CART_EXT);
+
+    return len >= ext && casecmp(name + len - ext, CART_EXT) == 0;
+}
+
 // Exports and demos write the working directory's file directly, outside the
 // editor's asynchronous save.
 static bool saveWorkingFile(Console* console, const char* name, const void* data, s32 size)
 {
+    // The final name, after the handler's own extension: a sprites export
+    // named `game` writes `game.png`, the loaded PNG cart (#2508).
+    if(isCartTarget(console, name))
+    {
+        char message[TICNAME_MAX * 2];
+        snprintf(message, sizeof message, "\nerror: %s is a cartridge, not an export target.", name);
+        printError(console, message);
+        return false;
+    }
+
     return fs_write(tic_fs_path(console->fs, name), data, size);
 }
 
@@ -2861,7 +2884,7 @@ static void onHtmlExportGet(const net_get_data* data)
 
 static const char* getFilename(const char* filename, const char* ext)
 {
-    if(strcmp(filename + strlen(filename) - strlen(ext), ext) == 0)
+    if(tic_tool_has_ext(filename, ext))
         return filename;
 
     static char Name[TICNAME_MAX];
@@ -3083,6 +3106,15 @@ static void onExportCommand(Console* console)
         }
 
         const char* filename = console->desc->params[1].key;
+
+        if(isCartTarget(console, filename))
+        {
+            char message[TICNAME_MAX * 2];
+            snprintf(message, sizeof message, "\nerror: %s is a cartridge, not an export target.", filename);
+            printError(console, message);
+            commandDone(console);
+            return;
+        }
 
         static const struct Handler
         {

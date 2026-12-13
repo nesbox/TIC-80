@@ -738,6 +738,76 @@ static void testExportNative(void)
     hostFree(host);
 }
 
+// An export named a .tic targets a cartridge's own path, whatever the case:
+// the command refuses it before any request (#2508).
+static void testExportOverCart(void)
+{
+    static const char* Commands[] = {"export linuxarm smoke.tic", "export linuxarm smoke.TIC"};
+
+    for(s32 i = 0; i < COUNT_OF(Commands); i++)
+    {
+        Host* host = hostNew(Commands[i]);
+        ConsoleAsk ask = hostTick(host);
+
+        assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+        hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+        netCallback = NULL;
+        netUrl[0] = '\0';
+        hostTick(host);
+
+        // Nothing was fetched, so nothing could have been written over the cart.
+        assert(netCallback == NULL);
+        assert(said(host, "is a cartridge"));
+
+        hostFree(host);
+    }
+}
+
+// The loaded cart is protected whatever its format: the console knows the
+// name it loaded, so a PNG cart cannot be overwritten by a sprites export.
+static void testExportOverLoadedCart(void)
+{
+    Host* host = hostNew("export sprites smoke.png");
+    snprintf(host->console->loadedName, sizeof host->console->loadedName, "%s", "smoke.png");
+
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+
+    assert(said(host, "is a cartridge"));
+
+    hostFree(host);
+}
+
+// An export that appends its extension is refused by the final name too: a
+// sprites export named `game` would write `game.png`, the loaded PNG cart.
+static void testExportBareNameOverLoadedCart(void)
+{
+    char root[] = "/tmp/tic80-export-XXXXXX";
+    assert(mkdtemp(root));
+
+    Host* host = hostNewAt(root, "export sprites game");
+    snprintf(host->console->loadedName, sizeof host->console->loadedName, "%s", "game.png");
+
+    ConsoleAsk ask = hostTick(host);
+    assert(ask.kind == CONSOLE_ASK_CART_LOADED);
+    hostAnswer(host, (ConsoleAnswer){.name = ""});
+
+    hostTick(host);
+
+    char path[TICNAME_MAX];
+    snprintf(path, sizeof path, "%s/game.png", root);
+
+    assert(!fs_exists(path));
+    assert(said(host, "is a cartridge"));
+
+    hostFree(host);
+    rmdir(root);
+}
+
 // The fetch reports every chunk; the console redraws one GET line instead of
 // appending one per report, and the result takes its place.
 static void testExportProgress(void)
@@ -2927,6 +2997,9 @@ int main(void)
     testSave();
     testConfigDefault();
     testExportNative();
+    testExportOverCart();
+    testExportOverLoadedCart();
+    testExportBareNameOverLoadedCart();
     testExportProgress();
     testExportError();
     testExportRetry();
