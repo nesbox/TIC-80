@@ -165,6 +165,67 @@ static void testBootErrorHostReset(tic_mem* tic)
     puts("boot error host reset ok");
 }
 
+static s32 TraceCalls;
+static s32 TraceErrorCalls;
+static char TraceText[4][32];
+static u8 TraceColor[4];
+
+static void onTraceError(void* data, const char* message)
+{
+    (void)data;
+    (void)message;
+    TraceErrorCalls++;
+}
+
+static void onTrace(void* data, const char* text, u8 color)
+{
+    (void)data;
+
+    if(TraceCalls < 4)
+    {
+        snprintf(TraceText[TraceCalls], sizeof TraceText[TraceCalls], "%s", text);
+        TraceColor[TraceCalls] = color;
+    }
+
+    TraceCalls++;
+}
+
+// A function that returns nothing passes no argument at all, so trace(f())
+// is trace() with no message; it traces "nil", as trace(nil) does, and the
+// cart runs on (#1798).
+static void testTraceNoArgs(tic_mem* tic)
+{
+    tic_api_reset(tic);
+    setCode(tic, "local function none() end\n"
+                 "function TIC()\n"
+                 " trace()\n"
+                 " trace(none())\n"
+                 " trace(nil, 5)\n"
+                 " trace('after')\n"
+                 "end\n");
+    tic->cart.lang = 0;
+
+    TraceCalls = TraceErrorCalls = 0;
+
+    static tic_tick_data data = {
+        .error = onTraceError,
+        .trace = onTrace,
+        .counter = onBootCounter,
+        .freq = onBootFreq,
+    };
+
+    tic_core_tick(tic, &data);
+
+    assert(TraceErrorCalls == 0);
+    assert(TraceCalls == 4);
+    assert(strcmp(TraceText[0], "nil") == 0 && TraceColor[0] == TIC_DEFAULT_COLOR);
+    assert(strcmp(TraceText[1], "nil") == 0 && TraceColor[1] == TIC_DEFAULT_COLOR);
+    assert(strcmp(TraceText[2], "nil") == 0 && TraceColor[2] == 5);
+    assert(strcmp(TraceText[3], "after") == 0);
+
+    puts("trace no args ok");
+}
+
 int main(void)
 {
     tic_mem* tic = tic_core_create(TIC80_SAMPLERATE, TIC80_PIXEL_COLOR_RGBA8888);
@@ -219,6 +280,7 @@ int main(void)
     testUtf8Print(tic);
     testBootErrorHalts(tic);
     testBootErrorHostReset(tic);
+    testTraceNoArgs(tic);
 
     tic_core_close(tic);
     puts("Lua runtime tests passed");

@@ -1534,20 +1534,22 @@ static s32 lua_trace(lua_State* lua)
     tic_core* core = getLuaCore(lua);
     tic_mem* tic = (tic_mem*)core;
 
-    if(top >= 1)
+    // No message traces "nil", as trace(nil) does. A function that returns
+    // nothing passes no argument at all, so trace(f()) would otherwise stop
+    // the cart where trace(x) with x = f() prints nil (#1798). The nil goes on
+    // the stack: printString pushes tostring, which would take its index.
+    if(top < 1)
+        lua_pushnil(lua);
+
+    const char* text = printString(lua, 1);
+    u8 color = TIC_DEFAULT_COLOR;
+
+    if(top >= 2)
     {
-        const char* text = printString(lua, 1);
-        u8 color = TIC_DEFAULT_COLOR;
-
-        if(top >= 2)
-        {
-            color = (u8)(getLuaNumber(lua, 2));
-        }
-
-        core->api.trace(tic, text, color);
+        color = (u8)(getLuaNumber(lua, 2));
     }
-    else
-        luaL_error(lua, "invalid params, trace(text,[color])\n");
+
+    core->api.trace(tic, text, color);
 
     return 0;
 }
