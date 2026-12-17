@@ -107,8 +107,11 @@ class TIC {\n\
     foreign static spr(id, x, y, alpha_color, scale, flip, rotate)\n\
     foreign static spr(id, x, y, alpha_color, scale, flip, rotate, cell_width, cell_height)\n\
     foreign static map()\n\
+    foreign static map(cell_x)\n\
     foreign static map(cell_x, cell_y)\n\
+    foreign static map(cell_x, cell_y, cell_w)\n\
     foreign static map(cell_x, cell_y, cell_w, cell_h)\n\
+    foreign static map(cell_x, cell_y, cell_w, cell_h, x)\n\
     foreign static map(cell_x, cell_y, cell_w, cell_h, x, y)\n\
     foreign static map(cell_x, cell_y, cell_w, cell_h, x, y, alpha_color)\n\
     foreign static map(cell_x, cell_y, cell_w, cell_h, x, y, alpha_color, scale)\n\
@@ -810,72 +813,51 @@ static void wren_spr_internal(WrenVM* vm)
 
 static void wren_map(WrenVM* vm)
 {
-    s32 x = 0;
-    s32 y = 0;
-    s32 w = TIC_MAP_SCREEN_WIDTH;
-    s32 h = TIC_MAP_SCREEN_HEIGHT;
-    s32 sx = 0;
-    s32 sy = 0;
-    s32 scale = 1;
+    s32 top = wrenGetSlotCount(vm);
+
+    s32 x = top > 1 ? getWrenNumber(vm, 1) : 0;
+    s32 y = top > 2 ? getWrenNumber(vm, 2) : 0;
+    s32 w = top > 3 ? getWrenNumber(vm, 3) : TIC_MAP_SCREEN_WIDTH;
+    s32 h = top > 4 ? getWrenNumber(vm, 4) : TIC_MAP_SCREEN_HEIGHT;
+    s32 sx = top > 5 ? getWrenNumber(vm, 5) : 0;
+    s32 sy = top > 6 ? getWrenNumber(vm, 6) : 0;
+
     static u8 colors[TIC_PALETTE_SIZE];
     s32 count = 0;
 
-    s32 top = wrenGetSlotCount(vm);
-
-    if(top > 2)
+    if(top > 7)
     {
-        x = getWrenNumber(vm, 1);
-        y = getWrenNumber(vm, 2);
-
-        if(top > 4)
+        if(isList(vm, 7))
         {
-            w = getWrenNumber(vm, 3);
-            h = getWrenNumber(vm, 4);
-
-            if(top > 6)
+            wrenEnsureSlots(vm, top + 1);
+            s32 list_count = wrenGetListCount(vm, 7);
+            for(s32 i = 0; i < TIC_PALETTE_SIZE; i++)
             {
-                sx = getWrenNumber(vm, 5);
-                sy = getWrenNumber(vm, 6);
-
-                if(top > 7)
+                if(i >= list_count)
                 {
-                    if(isList(vm, 7))
-                    {
-                        wrenEnsureSlots(vm, top + 1);
-                        s32 list_count = wrenGetListCount(vm, 7);
-                        for(s32 i = 0; i < TIC_PALETTE_SIZE; i++)
-                        {
-                            if(i >= list_count)
-                            {
-                                break;
-                            }
+                    break;
+                }
 
-                            wrenGetListElement(vm, 7, i, top);
-                            if(isNumber(vm, top))
-                            {
-                                colors[i] = (u8)(getWrenNumber(vm, top));
-                                count++;
-                            }
-                            else
-                            {
-                                break;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        colors[0] = (u8)(getWrenNumber(vm, 7));
-                        count = 1;
-                    }
-
-                    if(top > 8)
-                    {
-                        scale = getWrenNumber(vm, 8);
-                    }
+                wrenGetListElement(vm, 7, i, top);
+                if(isNumber(vm, top))
+                {
+                    colors[i] = (u8)(getWrenNumber(vm, top));
+                    count++;
+                }
+                else
+                {
+                    break;
                 }
             }
         }
+        else
+        {
+            colors[0] = (u8)(getWrenNumber(vm, 7));
+            count = 1;
+        }
     }
+
+    s32 scale = top > 8 ? getWrenNumber(vm, 8) : 1;
 
     tic_core* core = getWrenCore(vm);
     tic_mem* tic = (tic_mem*)core;
@@ -1970,8 +1952,11 @@ static WrenForeignMethodFn foreignTicMethods(const char* signature)
     if(strcmp(signature, "static TIC.spr(_,_,_,_,_,_,_,_,_)") == 0) return wren_spr;
 
     if(strcmp(signature, "static TIC.map()") == 0) return wren_map;
+    if(strcmp(signature, "static TIC.map(_)") == 0) return wren_map;
     if(strcmp(signature, "static TIC.map(_,_)") == 0) return wren_map;
+    if(strcmp(signature, "static TIC.map(_,_,_)") == 0) return wren_map;
     if(strcmp(signature, "static TIC.map(_,_,_,_)") == 0) return wren_map;
+    if(strcmp(signature, "static TIC.map(_,_,_,_,_)") == 0) return wren_map;
     if(strcmp(signature, "static TIC.map(_,_,_,_,_,_)") == 0) return wren_map;
     if(strcmp(signature, "static TIC.map(_,_,_,_,_,_,_)") == 0) return wren_map;
     if(strcmp(signature, "static TIC.map(_,_,_,_,_,_,_,_)") == 0) return wren_map;
