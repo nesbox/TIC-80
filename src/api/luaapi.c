@@ -938,84 +938,63 @@ static void remapCallback(void* data, s32 x, s32 y, RemapResult* result)
 
 static s32 lua_map(lua_State* lua)
 {
-    s32 x = 0;
-    s32 y = 0;
-    s32 w = TIC_MAP_SCREEN_WIDTH;
-    s32 h = TIC_MAP_SCREEN_HEIGHT;
-    s32 sx = 0;
-    s32 sy = 0;
-    s32 scale = 1;
+    s32 top = lua_gettop(lua);
+
+    s32 x = top >= 1 ? getLuaNumber(lua, 1) : 0;
+    s32 y = top >= 2 ? getLuaNumber(lua, 2) : 0;
+    s32 w = top >= 3 ? getLuaNumber(lua, 3) : TIC_MAP_SCREEN_WIDTH;
+    s32 h = top >= 4 ? getLuaNumber(lua, 4) : TIC_MAP_SCREEN_HEIGHT;
+    s32 sx = top >= 5 ? getLuaNumber(lua, 5) : 0;
+    s32 sy = top >= 6 ? getLuaNumber(lua, 6) : 0;
+
     static u8 colors[TIC_PALETTE_SIZE];
     s32 count = 0;
 
-    s32 top = lua_gettop(lua);
-
-    if(top >= 2)
+    if(top >= 7)
     {
-        x = getLuaNumber(lua, 1);
-        y = getLuaNumber(lua, 2);
-
-        if(top >= 4)
+        if(lua_istable(lua, 7))
         {
-            w = getLuaNumber(lua, 3);
-            h = getLuaNumber(lua, 4);
-
-            if(top >= 6)
+            for(s32 i = 1; i <= TIC_PALETTE_SIZE; i++)
             {
-                sx = getLuaNumber(lua, 5);
-                sy = getLuaNumber(lua, 6);
-
-                if(top >= 7)
+                lua_rawgeti(lua, 7, i);
+                if(lua_isnumber(lua, -1))
                 {
-                    if(lua_istable(lua, 7))
-                    {
-                        for(s32 i = 1; i <= TIC_PALETTE_SIZE; i++)
-                        {
-                            lua_rawgeti(lua, 7, i);
-                            if(lua_isnumber(lua, -1))
-                            {
-                                colors[i - 1] = (u8)(getLuaNumber(lua, -1));
-                                count++;
-                                lua_pop(lua, 1);
-                            }
-                            else
-                            {
-                                lua_pop(lua, 1);
-                                break;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        colors[0] = (u8)(getLuaNumber(lua, 7));
-                        count = 1;
-                    }
-
-                    if(top >= 8)
-                    {
-                        scale = getLuaNumber(lua, 8);
-
-                        if(top >= 9)
-                        {
-                            if(lua_isfunction(lua, 9))
-                            {
-                                s32 remap = luaL_ref(lua, LUA_REGISTRYINDEX);
-
-                                RemapData data = {lua, remap};
-
-                                tic_core* core = getLuaCore(lua);
-                                tic_mem* tic = (tic_mem*)core;
-
-                                core->api.map(tic, x, y, w, h, sx, sy, colors, (u8)(count), scale, remapCallback, &data);
-
-                                luaL_unref(lua, LUA_REGISTRYINDEX, data.reg);
-
-                                return 0;
-                            }
-                        }
-                    }
+                    colors[i - 1] = (u8)(getLuaNumber(lua, -1));
+                    count++;
+                    lua_pop(lua, 1);
+                }
+                else
+                {
+                    lua_pop(lua, 1);
+                    break;
                 }
             }
+        }
+        else
+        {
+            colors[0] = (u8)(getLuaNumber(lua, 7));
+            count = 1;
+        }
+    }
+
+    s32 scale = top >= 8 ? getLuaNumber(lua, 8) : 1;
+
+    if(top >= 9)
+    {
+        if(lua_isfunction(lua, 9))
+        {
+            s32 remap = luaL_ref(lua, LUA_REGISTRYINDEX);
+
+            RemapData data = {lua, remap};
+
+            tic_core* core = getLuaCore(lua);
+            tic_mem* tic = (tic_mem*)core;
+
+            core->api.map(tic, x, y, w, h, sx, sy, colors, (u8)(count), scale, remapCallback, &data);
+
+            luaL_unref(lua, LUA_REGISTRYINDEX, data.reg);
+
+            return 0;
         }
     }
 

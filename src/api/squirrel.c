@@ -964,90 +964,69 @@ static void remapCallback(void* data, s32 x, s32 y, RemapResult* result)
 
 static SQInteger squirrel_map(HSQUIRRELVM vm)
 {
-    s32 x = 0;
-    s32 y = 0;
-    s32 w = TIC_MAP_SCREEN_WIDTH;
-    s32 h = TIC_MAP_SCREEN_HEIGHT;
-    s32 sx = 0;
-    s32 sy = 0;
-    s32 scale = 1;
+    SQInteger top = sq_gettop(vm);
+
+    s32 x = top >= 2 ? getSquirrelNumber(vm, 2) : 0;
+    s32 y = top >= 3 ? getSquirrelNumber(vm, 3) : 0;
+    s32 w = top >= 4 ? getSquirrelNumber(vm, 4) : TIC_MAP_SCREEN_WIDTH;
+    s32 h = top >= 5 ? getSquirrelNumber(vm, 5) : TIC_MAP_SCREEN_HEIGHT;
+    s32 sx = top >= 6 ? getSquirrelNumber(vm, 6) : 0;
+    s32 sy = top >= 7 ? getSquirrelNumber(vm, 7) : 0;
+
     static u8 colors[TIC_PALETTE_SIZE];
     s32 count = 0;
 
-    SQInteger top = sq_gettop(vm);
-
-    if(top >= 3)
+    if(top >= 8)
     {
-        x = getSquirrelNumber(vm, 2);
-        y = getSquirrelNumber(vm, 3);
-
-        if(top >= 5)
+        if(OT_ARRAY == sq_gettype(vm, 8))
         {
-            w = getSquirrelNumber(vm, 4);
-            h = getSquirrelNumber(vm, 5);
-
-            if(top >= 7)
+            s32 arr_len = (s32)sq_getsize(vm, 8);
+            for(s32 i = 0; i < TIC_PALETTE_SIZE && i < arr_len; i++)
             {
-                sx = getSquirrelNumber(vm, 6);
-                sy = getSquirrelNumber(vm, 7);
-
-                if(top >= 8)
+                sq_pushinteger(vm, (SQInteger)i);
+                sq_rawget(vm, 8);
+                if(sq_gettype(vm, -1) & SQOBJECT_NUMERIC)
                 {
-                    if(OT_ARRAY == sq_gettype(vm, 8))
-                    {
-                        s32 arr_len = (s32)sq_getsize(vm, 8);
-                        for(s32 i = 0; i < TIC_PALETTE_SIZE && i < arr_len; i++)
-                        {
-                            sq_pushinteger(vm, (SQInteger)i);
-                            sq_rawget(vm, 8);
-                            if(sq_gettype(vm, -1) & SQOBJECT_NUMERIC)
-                            {
-                                colors[i] = (u8)(getSquirrelNumber(vm, -1));
-                                count++;
-                                sq_poptop(vm);
-                            }
-                            else
-                            {
-                                sq_poptop(vm);
-                                break;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        colors[0] = (u8)(getSquirrelNumber(vm, 8));
-                        count = 1;
-                    }
-
-                    if(top >= 9)
-                    {
-                        scale = getSquirrelNumber(vm, 9);
-
-                        if(top >= 10)
-                        {
-                            SQObjectType type = sq_gettype(vm, 10);
-                            // do a direct type check rather than bitwise, since it will
-                            // incorrectly match any reference-counted type
-                            if(type == OT_CLOSURE || type == OT_NATIVECLOSURE || type == OT_INSTANCE)
-                            {
-                                RemapData data = {.vm = vm};
-                                sq_resetobject(&data.reg);
-                                sq_getstackobj(vm, 10, &data.reg);
-                                sq_addref(vm, &data.reg);
-
-                                tic_core* core = getSquirrelCore(vm);
-                                tic_mem* tic = (tic_mem*)core;
-
-                                core->api.map(tic, x, y, w, h, sx, sy, colors, (u8)(count), scale, remapCallback, &data);
-
-                                sq_release(vm, &data.reg);
-
-                                return 0;
-                            }
-                        }
-                    }
+                    colors[i] = (u8)(getSquirrelNumber(vm, -1));
+                    count++;
+                    sq_poptop(vm);
+                }
+                else
+                {
+                    sq_poptop(vm);
+                    break;
                 }
             }
+        }
+        else
+        {
+            colors[0] = (u8)(getSquirrelNumber(vm, 8));
+            count = 1;
+        }
+    }
+
+    s32 scale = top >= 9 ? getSquirrelNumber(vm, 9) : 1;
+
+    if(top >= 10)
+    {
+        SQObjectType type = sq_gettype(vm, 10);
+        // do a direct type check rather than bitwise, since it will
+        // incorrectly match any reference-counted type
+        if(type == OT_CLOSURE || type == OT_NATIVECLOSURE || type == OT_INSTANCE)
+        {
+            RemapData data = {.vm = vm};
+            sq_resetobject(&data.reg);
+            sq_getstackobj(vm, 10, &data.reg);
+            sq_addref(vm, &data.reg);
+
+            tic_core* core = getSquirrelCore(vm);
+            tic_mem* tic = (tic_mem*)core;
+
+            core->api.map(tic, x, y, w, h, sx, sy, colors, (u8)(count), scale, remapCallback, &data);
+
+            sq_release(vm, &data.reg);
+
+            return 0;
         }
     }
 
