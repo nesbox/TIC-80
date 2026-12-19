@@ -2129,7 +2129,29 @@ static inline const tic_palette* getPalette(Console* console, s32 bank, s32 vban
                : &getBank(console, bank)->palette.vbank0;
 }
 
-static void onImportTilesBase(Console* console, const char* name, const void* buffer, s32 size, tic_tile* base, ImportParams params)
+// The sprite sheet's flags, one byte per sprite. Same shape as caRt: a private
+// ancillary chunk a reader that does not know it can skip.
+static const char SpriteFlagChunk[] = "flAg";
+
+// Flags belong to the whole native sheet. A crop, another bit depth, or a
+// picture that is not the sheet leaves whatever flags are already there.
+static bool importsWholeSheet(ImportParams params, const png_img* img)
+{
+    s32 bpp = params.bpp ? params.bpp : 4;
+
+    if(bpp != 4 || params.x || params.y)
+        return false;
+
+    if(params.w && params.w != TIC_SPRITESHEET_SIZE)
+        return false;
+
+    if(params.h && params.h != TIC_SPRITESHEET_SIZE)
+        return false;
+
+    return img->width == TIC_SPRITESHEET_SIZE && img->height == TIC_SPRITESHEET_SIZE;
+}
+
+static void onImportTilesBase(Console* console, const char* name, const void* buffer, s32 size, tic_tile* base, u8* flags, ImportParams params)
 {
     png_buffer png = {(u8*)buffer, size};
     bool error = true;
@@ -2145,8 +2167,10 @@ static void onImportTilesBase(Console* console, const char* name, const void* bu
             goto exit;
     }
 
-    png_img img = png_read(png, NULL);
+    png_buffer flagChunk = {0};
+    png_img img = png_read_extra(png, NULL, SpriteFlagChunk, &flagChunk);
 
+    SCOPE(free(flagChunk.data))
     if(img.data) SCOPE(free(img.data))
         {
             const tic_palette* pal = getPalette(console, params.bank, params.vbank);
@@ -2191,6 +2215,12 @@ static void onImportTilesBase(Console* console, const char* name, const void* bu
                                 break;
                         }
 
+            // The chunk is the sheet's own 256 flag bytes. Anything else is
+            // not this sheet, so the flags already in the bank stay.
+            if(flags && importsWholeSheet(params, &img) &&
+               flagChunk.data && flagChunk.size == TIC_BANK_SPRITES)
+                memcpy(flags, flagChunk.data, TIC_BANK_SPRITES);
+
             error = false;
         }
 
@@ -2200,7 +2230,8 @@ exit:
 
 static void onImport_tiles(Console* console, const char* name, const void* buffer, s32 size, ImportParams params)
 {
-    onImportTilesBase(console, name, buffer, size, getBank(console, params.bank)->tiles.data, params);
+    tic_bank* bank = getBank(console, params.bank);
+    onImportTilesBase(console, name, buffer, size, bank->tiles.data, bank->flags.data, params);
 }
 
 static void onImport_binary(Console* console, const char* name, const void* buffer, s32 size, ImportParams params)
@@ -2220,7 +2251,8 @@ static void onImport_binary(Console* console, const char* name, const void* buff
 
 static void onImport_sprites(Console* console, const char* name, const void* buffer, s32 size, ImportParams params)
 {
-    onImportTilesBase(console, name, buffer, size, getBank(console, params.bank)->sprites.data, params);
+    tic_bank* bank = getBank(console, params.bank);
+    onImportTilesBase(console, name, buffer, size, bank->sprites.data, bank->flags.data + TIC_BANK_SPRITES, params);
 }
 
 static void onImport_map(Console* console, const char* name, const void* buffer, s32 size, ImportParams params)
@@ -2425,7 +2457,10 @@ typedef struct
 #undef EXPORT_KEYS_DEF
 } ExportParams;
 
-static void exportSprites(Console* console, const char* filename, tic_tile* base, ExportParams params)
+// `flags` is the 256 bytes for this sheet: tiles are the low half of the
+// bank, sprites the high half. A zeroed sheet is stored too, so importing it
+// clears those flags instead of leaving the old ones.
+static void exportSprites(Console* console, const char* filename, tic_tile* base, const u8* flags, ExportParams params)
 {
 
     png_img img = {.width = TIC_SPRITESHEET_SIZE, .height = TIC_SPRITESHEET_SIZE, .pixels = malloc(TIC_SPRITESHEET_SIZE * TIC_SPRITESHEET_SIZE * sizeof(png_rgba))};
@@ -2437,7 +2472,8 @@ static void exportSprites(Console* console, const char* filename, tic_tile* base
         for(s32 i = 0; i < TIC_SPRITESHEET_SIZE * TIC_SPRITESHEET_SIZE; i++)
             img.values[i] = tic_rgba(&pal->colors[tic_tilesheet_getflatpix(base, i % TIC_SPRITESHEET_SIZE, i / TIC_SPRITESHEET_SIZE)]);
 
-        png_buffer png = png_write(img, (png_buffer){NULL, 0});
+        png_buffer flagChunk = {(u8*)flags, TIC_BANK_SPRITES};
+        png_buffer png = png_write_extra(img, (png_buffer){NULL, 0}, SpriteFlagChunk, flagChunk);
 
         SCOPE(free(png.data))
         {
@@ -2937,7 +2973,8 @@ static void onExport_html(Console* console, const char* param, const char* filen
 static void onExport_tiles(Console* console, const char* param, const char* filename, ExportParams params)
 {
     (void)param;
-    exportSprites(console, getFilename(filename, PngExt), getBank(console, params.bank)->tiles.data, params);
+    tic_bank* bank = getBank(console, params.bank);
+    exportSprites(console, getFilename(filename, PngExt), bank->tiles.data, bank->flags.data, params);
 }
 
 static void onExport_binary(Console* console, const char* param, const char* path, ExportParams params)
@@ -2961,7 +2998,8 @@ static void onExport_binary(Console* console, const char* param, const char* pat
 static void onExport_sprites(Console* console, const char* param, const char* filename, ExportParams params)
 {
     (void)param;
-    exportSprites(console, getFilename(filename, PngExt), getBank(console, params.bank)->sprites.data, params);
+    tic_bank* bank = getBank(console, params.bank);
+    exportSprites(console, getFilename(filename, PngExt), bank->sprites.data, bank->flags.data + TIC_BANK_SPRITES, params);
 }
 
 static void onExport_map(Console* console, const char* param, const char* path, ExportParams params)
