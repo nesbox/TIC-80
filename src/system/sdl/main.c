@@ -1178,8 +1178,22 @@ static const s32 KeyboardCodes[tic_keys_count] =
 #include "keycodes.inl"
 };
 
-static void handleKeydown(SDL_Keycode keycode, bool down, bool* state, bool* pressed)
+static void handleKeydown(SDL_Keycode keycode, SDL_Keymod mod, bool down, bool* state, bool* pressed)
 {
+    // remember modifiers held when this key went down,
+    // even if they're released before the frame is processed
+    if(down && pressed)
+    {
+        if(mod & KMOD_SHIFT)
+            pressed[tic_key_shift] = true;
+
+        // RALT can arrive with CTRL; processKeyboard() ignores that CTRL
+        if((mod & (KMOD_CTRL | KMOD_GUI)) && !(mod & KMOD_RALT))
+            pressed[tic_key_ctrl] = true;
+
+        if(mod & KMOD_LALT)
+            pressed[tic_key_alt] = true;
+    }
     for(tic_key i = 0; i < COUNT_OF(KeyboardCodes); i++)
     {
         if(KeyboardCodes[i] == keycode)
@@ -1389,13 +1403,13 @@ static void pollEvents()
 
 #if defined(TOUCH_INPUT_SUPPORT)
                 platform.keyboard.touch.useText = false;
-                handleKeydown(event.key.keysym.sym, true, platform.keyboard.touch.state, NULL);
+                handleKeydown(event.key.keysym.sym, event.key.keysym.mod, true, platform.keyboard.touch.state, NULL);
 #endif
 
-                handleKeydown(event.key.keysym.sym, true, platform.keyboard.state, platform.keyboard.pressed);
+                handleKeydown(event.key.keysym.sym, event.key.keysym.mod, true, platform.keyboard.state, platform.keyboard.pressed);
                 break;
             case SDL_KEYUP:
-                handleKeydown(event.key.keysym.sym, false, platform.keyboard.state, platform.keyboard.pressed);
+                handleKeydown(event.key.keysym.sym, event.key.keysym.mod, false, platform.keyboard.state, platform.keyboard.pressed);
                 break;
             case SDL_KEYMAPCHANGED:
                 studio_keymapchanged(platform.studio, detect_keyboard_layout());
