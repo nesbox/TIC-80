@@ -27,7 +27,17 @@ public class TIC extends SDLActivity
         }
 
         super.onCreate(savedInstanceState);
+
+        if (!mBrokenLibraries && android.os.Build.VERSION.SDK_INT >= 30) {
+            getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+                int height = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                nativeSetSoftKeyboardHeight(height);
+                return v.onApplyWindowInsets(insets);
+            });
+        }
     }
+
+    private static native void nativeSetSoftKeyboardHeight(int height);
 
     private String copyUriToCache(Uri uri) {
         String fileName = "cart.tic"; // A fallback filename.
