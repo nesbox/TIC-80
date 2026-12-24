@@ -1083,19 +1083,16 @@ jobs:
         with:
           ruby-version: 2.6
 
-      - uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          ndk-version: r23
-          add-to-path: false
-          local-cache: true
-
       - name: set up JDK 17
         uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: gradle
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "ndk;30.0.16248370"
 
       - name: Install 32-bit build tools
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
@@ -1128,7 +1125,6 @@ jobs:
           fi
 
         env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
 

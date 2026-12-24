@@ -160,7 +160,7 @@ def ticEditors = project.findProperty('EDITORS') ?: 'ON'
 android {
     namespace "com.nesbox.tic"
     compileSdkVersion 31
-    ndkVersion "23.2.8568313"
+    ndkVersion "30.0.16248370"
     defaultConfig {
         if (buildAsApplication) {
             // Two APKs cannot share a package name: the browser-only build is
