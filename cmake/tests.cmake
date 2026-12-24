@@ -40,6 +40,12 @@ if(BUILD_TESTS)
         tic80_add_test(lua-test)
     endif()
 
+    if(BUILD_WITH_JANET)
+        add_executable(janet-test ${CMAKE_SOURCE_DIR}/tests/janet.c)
+        target_link_libraries(janet-test PRIVATE janet tic80core)
+        tic80_add_test(janet-test)
+    endif()
+
     if(BUILD_WITH_MOON)
         # The MoonScript binding's outline: the parser alone, no runtime.
         add_executable(moon-outline-test
