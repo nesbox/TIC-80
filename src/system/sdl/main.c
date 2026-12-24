@@ -643,6 +643,19 @@ static void destroyGPU()
 #endif
 }
 
+#if defined(__TIC_ANDROID__)
+static SDL_atomic_t softKeyboardHeight;
+
+// called from Java's UI thread
+JNIEXPORT void JNICALL
+Java_com_nesbox_tic_TIC_nativeSetSoftKeyboardHeight(JNIEnv* env, jclass cls, jint height)
+{
+    (void)env;
+    (void)cls;
+    SDL_AtomicSet(&softKeyboardHeight, height);
+}
+#endif
+
 static void calcTextureRect(SDL_Rect* rect)
 {
     bool integerScale = studio_config(platform.studio)->options.integerScale;
@@ -667,15 +680,31 @@ static void calcTextureRect(SDL_Rect* rect)
         w = Width * h / Height;
     }
 
-    *rect = (SDL_Rect){
-        (sw - w) / 2,
+    s32 x = (sw - w) / 2;
+    s32 y = (sh - h) / 2;
+
 #if defined(TOUCH_INPUT_SUPPORT)
-        // snap the screen up to get a place for the software keyboard
-        sw > sh ? (sh - h) / 2 : 0,
-#else
-        (sh - h) / 2,
+    if(sw < sh)
+    {
+        // top of the d-pad (see updateGamepadParts())
+        s32 tile = sw / 2 / 3;
+        s32 bottom = (sh * 2 - 3 * tile) / 3;
+
+        // built-in keyboard, only if it can be shown at all
+        s32 kbdTop = sh - KBD_ROWS * sw / KBD_COLS;
+        if(kbdTop >= h) bottom = SDL_min(bottom, kbdTop);
+
+#if defined(__TIC_ANDROID__)
+        // soft keyboard, 0 when it's closed
+        s32 softKbd = SDL_AtomicGet(&softKeyboardHeight);
+        bottom = SDL_min(bottom, sh - softKbd);
 #endif
-        w, h};
+
+        y = SDL_max((bottom - h) / 2, 0);
+    }
+#endif
+
+    *rect = (SDL_Rect){x, y, w, h};
 }
 
 static void processMouse()
