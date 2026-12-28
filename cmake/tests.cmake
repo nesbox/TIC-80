@@ -38,6 +38,13 @@ if(BUILD_TESTS)
         add_executable(lua-test ${CMAKE_SOURCE_DIR}/tests/lua.c)
         target_link_libraries(lua-test PRIVATE lua tic80core)
         tic80_add_test(lua-test)
+
+        # The Lua binding's outline: the parser alone, no runtime.
+        add_executable(lua-outline-test
+            ${CMAKE_SOURCE_DIR}/tests/luaoutline.c
+            ${CMAKE_SOURCE_DIR}/src/api/luaoutline.c
+        )
+        tic80_add_test(lua-outline-test)
     endif()
 
     if(BUILD_WITH_MOON)
