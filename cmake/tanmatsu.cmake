@@ -123,6 +123,7 @@ set(TIC80_TANMATSU_LUA_SRCS
     ${TIC80_SRC}/api/luaapi.c
     ${TIC80_SRC}/api/parse_note.c
     ${TIC80_SRC}/api/lua.c
+    ${TIC80_SRC}/api/luaoutline.c
 )
 
 set(TIC80_TANMATSU_VENDOR_SRCS

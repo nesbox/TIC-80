@@ -22,6 +22,7 @@
 
 #include "core/core.h"
 #include "luaapi.h"
+#include "luaoutline.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -63,77 +64,6 @@ static const char* const LuaKeywords[] =
         "in", "local", "nil", "not", "or", "repeat",
         "return", "then", "true", "until", "while",
         "self"};
-
-static inline bool isalnum_(char c)
-{
-    return isalnum((u8)c) || c == '_';
-}
-
-static const tic_outline_item* getLuaOutline(const char* code, s32* size)
-{
-    enum
-    {
-        Size = sizeof(tic_outline_item)
-    };
-
-    *size = 0;
-
-    static tic_outline_item* items = NULL;
-
-    if(items)
-    {
-        free(items);
-        items = NULL;
-    }
-
-    const char* ptr = code;
-
-    while(true)
-    {
-        static const char FuncString[] = "function ";
-
-        ptr = strstr(ptr, FuncString);
-
-        if(ptr)
-        {
-            ptr += sizeof FuncString - 1;
-
-            const char* start = ptr;
-            const char* end = start;
-
-            while(*ptr)
-            {
-                char c = *ptr;
-
-                if(isalnum_(c) || c == ':' || c == '.')
-                    ;
-                else if(c == '(')
-                {
-                    end = ptr;
-                    break;
-                }
-                else
-                    break;
-
-                ptr++;
-            }
-
-            if(end > start)
-            {
-                items = realloc(items, (*size + 1) * Size);
-
-                items[*size].pos = start;
-                items[*size].size = (s32)(end - start);
-
-                (*size)++;
-            }
-        }
-        else
-            break;
-    }
-
-    return items;
-}
 
 static void evalLua(tic_mem* tic, const char* code)
 {
@@ -333,7 +263,7 @@ TIC_EXPORT const tic_script EXPORT_SCRIPT(Lua) =
                 },
         },
 
-        .getOutline = getLuaOutline,
+        .getOutline = lua_outline,
         .eval = evalLua,
         .errorLine = luaErrorLine,
 

@@ -19,7 +19,10 @@ if(BUILD_WITH_LUA AND PREFER_SYSTEM_LIBRARIES)
             ${CMAKE_SOURCE_DIR}/include
             ${CMAKE_SOURCE_DIR}/src
         )
-        add_library(lua STATIC ${CMAKE_SOURCE_DIR}/src/api/lua.c)
+        add_library(lua STATIC
+            ${CMAKE_SOURCE_DIR}/src/api/lua.c
+            ${CMAKE_SOURCE_DIR}/src/api/luaoutline.c
+        )
         target_compile_definitions(lua INTERFACE TIC_BUILD_WITH_LUA)
         target_link_libraries(lua PRIVATE runtime luaapi)
         message(STATUS "Use system library: lua")
@@ -86,7 +89,10 @@ endif()
 
 if(BUILD_WITH_LUA)
 
-    add_library(lua ${TIC_RUNTIME} ${CMAKE_SOURCE_DIR}/src/api/lua.c)
+    add_library(lua ${TIC_RUNTIME}
+        ${CMAKE_SOURCE_DIR}/src/api/lua.c
+        ${CMAKE_SOURCE_DIR}/src/api/luaoutline.c
+    )
 
     if(NOT BUILD_STATIC)
         set_target_properties(lua PROPERTIES PREFIX "")
