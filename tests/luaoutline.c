@@ -62,9 +62,33 @@ static void testForms(void)
 
     // A table field holding a function.
     check("local handlers = {\n  start = function() end,\n}\n", 1, "start");
+    check("local handlers = { start = function() end, stop = function() end }\n",
+          2, "start", "stop");
+
+    // An array field before a keyed field is not a multi-assignment.
+    check("local handlers = { foo, bar = function() end }\n", 1, "bar");
+
+    // `self` is an ordinary identifier, not a keyword.
+    check("self = function() end\n", 1, "self");
+    check("self.run = function() end\n", 1, "self.run");
+    check("local handlers = { self = function() end }\n", 1, "self");
+
+    // Bracketed string keys are part of the path or the field name.
+    check("obj[\"method\"] = function() end\n", 1, "obj[\"method\"]");
+    check("obj['method'] = function() end\n", 1, "obj['method']");
+    check("local handlers = { [\"start\"] = function() end }\n", 1, "[\"start\"]");
+    check("obj[\"group\"].method = function() end\n", 1, "obj[\"group\"].method");
+    check("obj[\"group\"][\"method\"] = function() end\n", 1, "obj[\"group\"][\"method\"]");
 
     // A local function statement is still the keyword form.
     check("local function foo() end\n", 1, "foo");
+
+    // Long-bracket string keys work like quoted keys.
+    check("obj[ [[key]] ] = function() end\n", 1, "obj[ [[key]] ]");
+    check("local handlers = { [ [[start]] ] = function() end }\n", 1, "[ [[start]] ]");
+
+    // Indexed lvalues are named by their full path.
+    check("t[1] = function() end\n", 1, "t[1]");
 
     // A comment between the tokens still leaves a declaration.
     check("function --[[c]] foo () end\n", 1, "foo");
@@ -104,6 +128,41 @@ static void testCommentsAndStrings(void)
     puts("comments and strings ok");
 }
 
+static void testMultiAssignments(void)
+{
+    // Multi-assignments are skipped instead of labeling the wrong lvalue.
+    check("local a, b = function() end, 123\n", 0);
+    check("local a, b = 123, function() end\n", 0);
+    check("a, b = function() end, function() end\n", 0);
+    check("local a, b = function() end\n", 0);
+    check("t[1], b = function() end, 123\n", 0);
+    check("(a), b = function() end, 123\n", 0);
+    check("(t)[1], b = function() end, 123\n", 0);
+
+    // Single assignments still list their target.
+    check("local a = function() end\n", 1, "a");
+
+    // Multi-assignments inside function bodies nested in tables are skipped.
+    check("local handlers = { run = function() local a, b = function() end end }\n",
+          1, "run");
+    check("local handlers = {\n"
+          "  run = function()\n"
+          "    local x = 1\n"
+          "    a, b = function() end, 123\n"
+          "  end\n"
+          "}\n",
+          1, "run");
+
+    // Newline-separated table fields stay separate from multi-assignments.
+    check("local handlers = {\n"
+          "  foo,\n"
+          "  bar = function() end\n"
+          "}\n",
+          1, "bar");
+
+    puts("multi assignments ok");
+}
+
 static void testOrder(void)
 {
     static const char Code[] =
@@ -119,6 +178,7 @@ int main(void)
 {
     testForms();
     testCommentsAndStrings();
+    testMultiAssignments();
     testOrder();
 
     return 0;
