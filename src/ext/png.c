@@ -56,7 +56,35 @@ static void pngReadCallback(png_structp png, png_bytep out, png_size_t size)
     stream->pos += size;
 }
 
+static void copyChunk(png_unknown_chunkp unknown, png_buffer* out)
+{
+    out->size = (s32)unknown->size;
+    out->data = (u8*)malloc((size_t)out->size);
+    if(out->data)
+        memcpy(out->data, unknown->data, (size_t)out->size);
+    else
+        out->size = 0;
+}
+
+static void takeChunk(png_unknown_chunkp unknowns, int count, const char* name, png_buffer* out)
+{
+    if(!name || !out)
+        return;
+
+    for(int i = 0; i < count; i++)
+        if(!memcmp(unknowns[i].name, name, 5))
+        {
+            copyChunk(&unknowns[i], out);
+            return;
+        }
+}
+
 png_img png_read(png_buffer buf, png_buffer* cart)
+{
+    return png_read_extra(buf, cart, NULL, NULL);
+}
+
+png_img png_read_extra(png_buffer buf, png_buffer* cart, const char* name, png_buffer* extra)
 {
     png_img res = {0};
 
@@ -146,26 +174,25 @@ png_img png_read(png_buffer buf, png_buffer* cart)
     free((void*)rows);
     rows = NULL;
 
-    // Read in cartridge data from chunk if possible
-    if(cart)
+    // Read in cartridge data from chunk if possible. A sheet export asks for
+    // its own private chunk in the same pass.
+    const bool wantExtra = name && extra && strlen(name) == 4;
+
+    if(cart || wantExtra)
     {
         png_unknown_chunkp unknowns = NULL;
         int num_unknowns;
 
-        png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, EXTRA_CHUNK, 1);
+        if(cart)
+            png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, EXTRA_CHUNK, 1);
+        if(wantExtra)
+            png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, (png_const_bytep)name, 1);
+
         png_read_end(png, info);
         num_unknowns = png_get_unknown_chunks(png, info, &unknowns);
-        for(s32 i = 0; i < num_unknowns; i++)
-            if(!memcmp(unknowns[i].name, EXTRA_CHUNK, 5))
-            {
-                cart->size = (s32)(unknowns[i].size);
-                cart->data = (u8*)malloc(cart->size);
-                if(cart->data)
-                    memcpy(cart->data, unknowns[i].data, cart->size);
-                else
-                    cart->size = 0;
-                break;
-            }
+        takeChunk(unknowns, num_unknowns, (const char*)EXTRA_CHUNK, cart);
+        if(wantExtra)
+            takeChunk(unknowns, num_unknowns, name, extra);
     }
 
     png_destroy_read_struct(&png, &info, NULL);
@@ -190,6 +217,11 @@ static void pngFlushCallback(png_structp png)
 
 png_buffer png_write(png_img src, png_buffer cart)
 {
+    return png_write_extra(src, cart, NULL, (png_buffer){0});
+}
+
+png_buffer png_write_extra(png_img src, png_buffer cart, const char* name, png_buffer extra)
+{
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     png_infop info = png_create_info_struct(png);
 
@@ -207,16 +239,36 @@ png_buffer png_write(png_img src, png_buffer cart)
         PNG_COMPRESSION_TYPE_DEFAULT,
         PNG_FILTER_TYPE_DEFAULT);
 
-    // Save cartridge data in a chunk too. This supports bigger cartridges than steganography
-    if(cart.data && cart.size > 0 && cart.size <= 0x7fffff)
+    // Save cartridge data in a chunk too. This supports bigger cartridges than steganography.
+    // A sheet export adds its own private chunk the same way.
     {
-        png_unknown_chunk unknowns = {0};
-        memcpy(&unknowns.name, EXTRA_CHUNK, 5);
-        unknowns.data = cart.data;
-        unknowns.size = cart.size;
-        unknowns.location = PNG_AFTER_IDAT;
-        png_set_unknown_chunks(png, info, &unknowns, 1);
-        png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, EXTRA_CHUNK, 1);
+        png_unknown_chunk unknowns[2] = {0};
+        int count = 0;
+
+        if(cart.data && cart.size > 0 && cart.size <= 0x7fffff)
+        {
+            memcpy(unknowns[count].name, EXTRA_CHUNK, 5);
+            unknowns[count].data = cart.data;
+            unknowns[count].size = cart.size;
+            unknowns[count].location = PNG_AFTER_IDAT;
+            count++;
+        }
+
+        if(name && strlen(name) == 4 && extra.data && extra.size > 0 && extra.size <= 0x7fffff)
+        {
+            memcpy(unknowns[count].name, name, 5);
+            unknowns[count].data = extra.data;
+            unknowns[count].size = extra.size;
+            unknowns[count].location = PNG_AFTER_IDAT;
+            count++;
+        }
+
+        if(count)
+        {
+            png_set_unknown_chunks(png, info, unknowns, count);
+            for(int i = 0; i < count; i++)
+                png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_ALWAYS, unknowns[i].name, 1);
+        }
     }
 
     png_write_info(png, info);

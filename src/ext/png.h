@@ -60,8 +60,16 @@ typedef struct
 
 png_buffer png_create(s32 size);
 
+// `cart`, when set, receives a copy of the caRt chunk a cartridge is saved in.
+// `name` is a 4-character chunk; when `extra` is set, that chunk is copied the
+// same way. Either out-pointer may be NULL. The caller frees both buffers.
 png_img png_read(png_buffer buf, png_buffer* cart);
+png_img png_read_extra(png_buffer buf, png_buffer* cart, const char* name, png_buffer* extra);
+
+// `cart` is stored as caRt when it has data. `name`/`extra` store one more
+// private chunk the same way; `name` is NULL when there is none.
 png_buffer png_write(png_img src, png_buffer cart);
+png_buffer png_write_extra(png_img src, png_buffer cart, const char* name, png_buffer extra);
 
 png_buffer png_encode(png_buffer cover, png_buffer cart);
 png_buffer png_decode(png_buffer cover);

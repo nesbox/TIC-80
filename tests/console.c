@@ -2985,6 +2985,256 @@ static void testScriptOrder(void)
 }
 #endif
 
+// One byte per sprite on this sheet, a pattern the other sheet does not share.
+static void fillSheetFlags(u8* flags, u8 seed)
+{
+    for(s32 i = 0; i < TIC_BANK_SPRITES; i++)
+        flags[i] = (u8)(seed + i * 17);
+}
+
+static bool sheetFlagsEqual(const u8* flags, u8 seed)
+{
+    for(s32 i = 0; i < TIC_BANK_SPRITES; i++)
+        if(flags[i] != (u8)(seed + i * 17))
+            return false;
+
+    return true;
+}
+
+static bool filledWith(const u8* flags, s32 count, u8 value)
+{
+    for(s32 i = 0; i < count; i++)
+        if(flags[i] != value)
+            return false;
+
+    return true;
+}
+
+static void readFlagChunk(const char* path, png_buffer* chunk)
+{
+    s32 size = 0;
+    void* data = fs_read(path, &size);
+    assert(data && size > 0);
+
+    *chunk = (png_buffer){0};
+    png_img img = png_read_extra((png_buffer){data, size}, NULL, "flAg", chunk);
+    assert(img.data);
+    free(img.data);
+    free(data);
+}
+
+static void writeBytes(const char* path, const void* data, s32 size)
+{
+    FILE* file = fopen(path, "wb");
+    assert(file);
+    assert(fwrite(data, 1, (size_t)size, file) == (size_t)size);
+    fclose(file);
+}
+
+// export sprites/tiles keeps the sheet's flags in the PNG, and a full import
+// puts that half back. A crop, another depth, a short chunk and a plain PNG
+// leave the flags that are already in the bank.
+static void testSpriteFlagRoundTrip(void)
+{
+    // The cartridge chunk and a private chunk share one file.
+    {
+        u8 pixel[4] = {1, 2, 3, 255};
+        png_img img = {.width = 1, .height = 1, .data = pixel};
+        u8 cartBytes[8] = {9, 8, 7, 6, 5, 4, 3, 2};
+        u8 flagBytes[4] = {1, 2, 3, 4};
+
+        png_buffer png = png_write_extra(img, (png_buffer){cartBytes, sizeof cartBytes}, "flAg", (png_buffer){flagBytes, sizeof flagBytes});
+        assert(png.data);
+
+        png_buffer cart = {0};
+        png_buffer extra = {0};
+        png_img back = png_read_extra(png, &cart, "flAg", &extra);
+
+        assert(back.data);
+        assert(cart.data && cart.size == (s32)sizeof cartBytes);
+        assert(memcmp(cart.data, cartBytes, sizeof cartBytes) == 0);
+        assert(extra.data && extra.size == (s32)sizeof flagBytes);
+        assert(memcmp(extra.data, flagBytes, sizeof flagBytes) == 0);
+
+        free(back.data);
+        free(cart.data);
+        free(extra.data);
+        free(png.data);
+    }
+
+    char root[] = "/tmp/tic80-flags-XXXXXX";
+    assert(mkdtemp(root));
+
+    char sprPath[TICNAME_MAX];
+    char tilPath[TICNAME_MAX];
+    snprintf(sprPath, sizeof sprPath, "%s/spr.png", root);
+    snprintf(tilPath, sizeof tilPath, "%s/til.png", root);
+
+    {
+        Host* host = hostNewAt(root, "export sprites spr.png bank=1 & export tiles til.png bank=1");
+        firstFrame(host);
+
+        u8* flags = host->tic->cart.banks[1].flags.data;
+        fillSheetFlags(flags, 1);
+        fillSheetFlags(flags + TIC_BANK_SPRITES, 3);
+
+        hostTick(host);
+        assert(said(host, "spr.png exported"));
+
+        hostTick(host);
+        assert(said(host, "til.png exported"));
+
+        hostFree(host);
+    }
+
+    png_buffer spr = {0};
+    png_buffer til = {0};
+    readFlagChunk(sprPath, &spr);
+    readFlagChunk(tilPath, &til);
+    assert(spr.size == TIC_BANK_SPRITES && sheetFlagsEqual(spr.data, 3));
+    assert(til.size == TIC_BANK_SPRITES && sheetFlagsEqual(til.data, 1));
+    free(spr.data);
+    free(til.data);
+
+    {
+        Host* host = hostNewAt(root, "import sprites spr.png bank=1");
+        firstFrame(host);
+
+        u8* flags = host->tic->cart.banks[1].flags.data;
+        memset(flags, 0x5A, TIC_FLAGS);
+        memset(host->tic->cart.banks[0].flags.data, 0x77, TIC_FLAGS);
+
+        hostTick(host);
+        assert(said(host, "spr.png imported"));
+        assert(sheetFlagsEqual(flags + TIC_BANK_SPRITES, 3));
+        assert(filledWith(flags, TIC_BANK_SPRITES, 0x5A));
+        assert(filledWith(host->tic->cart.banks[0].flags.data, TIC_FLAGS, 0x77));
+
+        hostFree(host);
+    }
+
+    {
+        Host* host = hostNewAt(root, "import tiles til.png bank=1");
+        firstFrame(host);
+
+        u8* flags = host->tic->cart.banks[1].flags.data;
+        memset(flags, 0x5A, TIC_FLAGS);
+
+        hostTick(host);
+        assert(said(host, "til.png imported"));
+        assert(sheetFlagsEqual(flags, 1));
+        assert(filledWith(flags + TIC_BANK_SPRITES, TIC_BANK_SPRITES, 0x5A));
+
+        hostFree(host);
+    }
+
+    // All-zero flags are in the file too: importing them clears that half.
+    {
+        Host* host = hostNewAt(root, "export sprites zero.png");
+        firstFrame(host);
+        memset(host->tic->cart.bank0.flags.data, 0, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "zero.png exported"));
+        hostFree(host);
+
+        char path[TICNAME_MAX];
+        snprintf(path, sizeof path, "%s/zero.png", root);
+
+        png_buffer chunk = {0};
+        readFlagChunk(path, &chunk);
+        assert(chunk.size == TIC_BANK_SPRITES);
+        assert(filledWith(chunk.data, TIC_BANK_SPRITES, 0));
+        free(chunk.data);
+
+        host = hostNewAt(root, "import sprites zero.png");
+        firstFrame(host);
+        memset(host->tic->cart.bank0.flags.data, 0x44, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "zero.png imported"));
+        assert(filledWith(host->tic->cart.bank0.flags.data + TIC_BANK_SPRITES, TIC_BANK_SPRITES, 0));
+        assert(filledWith(host->tic->cart.bank0.flags.data, TIC_BANK_SPRITES, 0x44));
+        hostFree(host);
+    }
+
+    // A crop, another depth, a short chunk and a plain picture do not touch flags.
+    {
+        Host* host = hostNewAt(root, "import sprites spr.png bank=1 x=1");
+        firstFrame(host);
+        memset(host->tic->cart.banks[1].flags.data, 0x11, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "spr.png imported"));
+        assert(filledWith(host->tic->cart.banks[1].flags.data, TIC_FLAGS, 0x11));
+        hostFree(host);
+    }
+
+    {
+        Host* host = hostNewAt(root, "import sprites spr.png bank=1 bpp=2");
+        firstFrame(host);
+        memset(host->tic->cart.banks[1].flags.data, 0x12, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "spr.png imported"));
+        assert(filledWith(host->tic->cart.banks[1].flags.data, TIC_FLAGS, 0x12));
+        hostFree(host);
+    }
+
+    {
+        u8 pixel[4] = {9, 9, 9, 255};
+        png_img img = {.width = TIC_SPRITESHEET_SIZE, .height = TIC_SPRITESHEET_SIZE};
+        img.pixels = calloc((size_t)TIC_SPRITESHEET_SIZE * TIC_SPRITESHEET_SIZE, sizeof(png_rgba));
+        assert(img.pixels);
+        img.pixels[0].r = pixel[0];
+
+        u8 shortFlags[4] = {1, 2, 3, 4};
+        png_buffer png = png_write_extra(img, (png_buffer){0}, "flAg", (png_buffer){shortFlags, sizeof shortFlags});
+        free(img.data);
+
+        char path[TICNAME_MAX];
+        snprintf(path, sizeof path, "%s/short.png", root);
+        writeBytes(path, png.data, png.size);
+        free(png.data);
+
+        Host* host = hostNewAt(root, "import tiles short.png");
+        firstFrame(host);
+        memset(host->tic->cart.bank0.flags.data, 0x21, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "short.png imported"));
+        assert(filledWith(host->tic->cart.bank0.flags.data, TIC_FLAGS, 0x21));
+        hostFree(host);
+    }
+
+    {
+        png_img img = {.width = TIC_SPRITESHEET_SIZE, .height = TIC_SPRITESHEET_SIZE};
+        img.pixels = calloc((size_t)TIC_SPRITESHEET_SIZE * TIC_SPRITESHEET_SIZE, sizeof(png_rgba));
+        assert(img.pixels);
+        png_buffer png = png_write(img, (png_buffer){0});
+        free(img.data);
+
+        char path[TICNAME_MAX];
+        snprintf(path, sizeof path, "%s/plain.png", root);
+        writeBytes(path, png.data, png.size);
+        free(png.data);
+
+        Host* host = hostNewAt(root, "import sprites plain.png");
+        firstFrame(host);
+        memset(host->tic->cart.bank0.flags.data, 0x22, TIC_FLAGS);
+        hostTick(host);
+        assert(said(host, "plain.png imported"));
+        assert(filledWith(host->tic->cart.bank0.flags.data, TIC_FLAGS, 0x22));
+        hostFree(host);
+    }
+
+    const char* names[] = {"spr.png", "til.png", "zero.png", "short.png", "plain.png"};
+    for(s32 i = 0; i < (s32)COUNT_OF(names); i++)
+    {
+        char path[TICNAME_MAX];
+        snprintf(path, sizeof path, "%s/%s", root, names[i]);
+        remove(path);
+    }
+
+    rmdir(root);
+    puts("sprite flags ok");
+}
+
 int main(void)
 {
     testMoves();
@@ -3000,6 +3250,7 @@ int main(void)
     testExportOverCart();
     testExportOverLoadedCart();
     testExportBareNameOverLoadedCart();
+    testSpriteFlagRoundTrip();
     testExportProgress();
     testExportError();
     testExportRetry();
